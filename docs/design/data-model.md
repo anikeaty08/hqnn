@@ -1,6 +1,6 @@
 # Data Model
 
-PostgreSQL 16 with pgvector, normalised to 4NF. Diagram: [`database-schema.png`](../diagrams/database-schema.png) — the diagram shows the original seven blocks; the tables added since (collaboration, constraints, targets, the molecule funnel, quantum experiments, dataset ground truth) are documented below pending the next diagram refresh.
+PostgreSQL 16 with pgvector, normalised to 4NF. Diagram: [`database-schema.png`](../diagrams/database-schema.png) — eleven blocks: the original seven, plus constraints, targets and the molecule funnel, and quantum experiments. Collaboration and dataset ground truth are in the supporting-tables block.
 
 ## Rules every table follows
 
