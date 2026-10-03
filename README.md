@@ -24,6 +24,8 @@ Drug discovery screens millions of candidate molecules to find the few with good
 
 from molecular descriptors and **quantum feature maps**, then compare it with classical neural networks on **accuracy and compute cost**.
 
+**These 5 are the properties the HQNN itself is graded on — not the platform's full scope.** The site predicts far more than 5 properties (see §2.1); these are the ones that get the quantum-vs-classical research treatment (ablations, noise tests, the honest comparison).
+
 ---
 
 ## 2. Why this beats what exists today
@@ -40,6 +42,22 @@ from molecular descriptors and **quantum feature maps**, then compare it with cl
 
 **What we do not try to match:** ADMETlab's 400k-entry curated database, and physics-based free-energy (FEP) binding calculations. Docking is our substitute for FEP.
 
+### 2.1 Full property coverage (matches or beats ADMETlab + SwissADME + ProTox)
+
+The 5 properties in §1 are the HQNN's research target. Every molecule's report also carries everything below, run through classical models (RF / XGBoost / GNN ensembles) trained on the same public datasets these tools use. This is how the platform reaches **100+ endpoints**, not 5.
+
+| Category | Endpoints | Source we train on |
+|---|---|---|
+| **Physicochemical** (SwissADME has 12) | MW, LogP, LogD, TPSA, HBD, HBA, rotatable bonds, molar refractivity, # rings, # aromatic rings, formal charge, fraction Csp3 | RDKit (computed, not trained) |
+| **Drug-likeness rules** (SwissADME has 10) | Lipinski, Ghose, Veber, Egan, Muegge, lead-likeness, QED, synthetic accessibility, PAINS alerts, Brenk alerts | RDKit filter catalogs |
+| **Absorption / Distribution** | Caco-2 permeability, human intestinal absorption (HIA), P-glycoprotein substrate/inhibitor, plasma protein binding, blood-brain barrier, volume of distribution, BOILED-Egg (GI + BBB in one plot) | TDC ADMET group, SwissADME formulas |
+| **Metabolism** | CYP1A2 / 2C9 / 2C19 / 2D6 / 3A4 substrate + inhibitor (8 endpoints) | TDC ADMET group |
+| **Excretion** | Clearance (hepatocyte, microsome), half-life | TDC ADMET group |
+| **Toxicity** (ProTox is toxicity-only; SwissADME has 0) | AMES mutagenicity, hERG cardiotoxicity, DILI (liver), LD50 + toxicity class, carcinogenicity, skin sensitization, respiratory toxicity, acute oral toxicity | Tox21 (12 assays), ClinTox, ToxCast, TDC Tox group |
+| **Bioactivity / target** (the HQNN's 5, plus more via classical models) | Toxicity, solubility, bioactivity, drug-likeness, binding affinity — **and** target-specific activity against common panels (kinases, GPCRs) | MoleculeNet, BindingDB, Davis/KIBA |
+
+**Net result:** more toxicity coverage than SwissADME, a BOILED-Egg plot SwissADME users expect, ProTox-level toxicity detail, ADMETlab-scale endpoint count — plus the parts none of them have: generation, docking, 3D render, and an AI copilot that can explain any of these numbers.
+
 ---
 
 ## 3. Features
@@ -52,7 +70,7 @@ from molecular descriptors and **quantum feature maps**, then compare it with cl
   - scorecard with radar chart
   - BOILED-Egg plot (gut absorption / brain penetration)
   - drug rules: Lipinski, Veber, Ghose, Egan, Muegge, PAINS, Brenk, synthetic accessibility
-  - 100+ ADMET properties (classical models for breadth; HQNN for the 5 core properties)
+  - 100+ ADMET properties, grouped by category (see §2.1) — classical models for breadth, HQNN for the 5 core properties
   - **confidence score** on every prediction
   - **atom heatmap** showing which atoms drive toxicity or poor solubility
   - nearest known approved drugs (ChEMBL)
