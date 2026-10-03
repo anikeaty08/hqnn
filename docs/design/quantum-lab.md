@@ -2,6 +2,8 @@
 
 The research and development side of the platform: build and run quantum ML experiments, always next to a classical baseline, and promote the result into production only if it earns it.
 
+Diagram: [`quantum-lab.png`](../diagrams/quantum-lab.png).
+
 ```mermaid
 flowchart TD
     A[Choose dataset] --> B[Choose target property]

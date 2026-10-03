@@ -2,6 +2,8 @@
 
 Generative Studio is a pipeline — design, generate, validate, evaluate, optimise, select — not a "generate molecules" button. It is clearly different from Batch Screening: Batch Screening evaluates molecules that already exist, Generative Studio invents new ones to satisfy a goal.
 
+Diagram: [`generative-studio.png`](../diagrams/generative-studio.png).
+
 ```mermaid
 flowchart TD
     A[Choose start: scratch, seed molecule, or scaffold] --> B[Define objectives — a constraint set]

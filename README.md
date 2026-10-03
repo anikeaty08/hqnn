@@ -144,6 +144,18 @@ PostgreSQL normalised to 4NF. Molecules are stored once, predictions are one row
 
 ![Database schema](docs/diagrams/database-schema.png)
 
+### 5.7a Generative Studio
+
+Start from scratch or a seed, objectives as a shared constraint set, generation reported round by round, a validation gate before anything is scored, and the handoff into comparison, the Discovery Board, docking and the agent. Details: [`docs/design/generative-studio.md`](docs/design/generative-studio.md).
+
+![Generative Studio](docs/diagrams/generative-studio.png)
+
+### 5.7b Quantum Lab
+
+Parameterised circuit config with a rendered preview, the same approval-gate pattern as Discovery for real-hardware runs, a classical baseline trained automatically alongside, and sweeps — the actual mechanism behind the ablation studies in `hqnn.md`. Details: [`docs/design/quantum-lab.md`](docs/design/quantum-lab.md).
+
+![Quantum Lab](docs/diagrams/quantum-lab.png)
+
 ### 5.8 HQNN model
 
 A classical encoder, an 8-qubit variational circuit, a shared trunk, and six multi-task heads covering 47 endpoints. The classical baseline swaps only the circuit, so the comparison is like for like.
