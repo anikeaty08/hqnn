@@ -80,3 +80,7 @@ The HQNN may well not beat XGBoost or Chemprop on raw accuracy. Quantum machine 
 ## Promotion to production
 
 A newly trained model goes into the registry as `candidate`. It is promoted to `production` only if it beats the current production model on the validation split for its tasks. The inference engine loads the new version without a restart. Old versions stay `archived`, and old predictions keep pointing at the version that produced them.
+
+## Experiments and the lab
+
+The numbers above are what the Quantum Lab produces. Each experiment is a `training_run`, most of which never get promoted — the lab notebook and the model registry are different sizes on purpose. The five experiment types above are not run as one-off manual jobs; they are **sweeps**, which fan out into many `training_runs` across a parameter range and plot them together. This is the actual mechanism that produces the ablation plots, not just a description of what they should show. Full design: [quantum-lab.md](quantum-lab.md).

@@ -55,9 +55,11 @@ Tools are plain async Python functions decorated with `@function_tool`. The JSON
 | `start_screening` | write | | ✓ |
 | `start_generation` | write | | ✓ |
 | `run_docking` | write | | ✓ |
-| `run_quantum_hardware` | write | | ✓ |
+| `start_training` | write | | ✓ |
 | `save_to_project` | write | | ✓ |
 | `make_report` | write | | ✓ |
+
+`start_training` covers every Quantum Lab backend, not only real hardware — the approval gate fires specifically when the chosen backend is `real_hardware`, a simulator sweep does not need one. Tools that create a result (`start_generation`, `start_screening`) take a `constraint_set_id` the same way the manual UI does — see [constraints.md](constraints.md).
 
 **Ask AI never receives a write tool.** It cannot start, save or spend anything, by construction rather than by instruction.
 
@@ -80,7 +82,7 @@ The SDK's built-in hosted `WebSearchTool` only works with OpenAI's Responses API
   "text": "why is this predicted toxic?" }
 ```
 
-Subject kinds: `molecule`, `prediction_run`, `job`, `generation_run`, `docking_run`, `model`, `dataset`, `chart`. The server loads the subject, checks the user may see it, and adds a compact summary to the request. The user never has to describe what they are looking at.
+Subject kinds: `molecule`, `prediction_run`, `job`, `generation_run`, `docking_run`, `training_run`, `model`, `dataset`, `target`, `chart`. The server loads the subject, checks the user may see it, and adds a compact summary to the request. The user never has to describe what they are looking at.
 
 **Result analysis.** The same mechanism answers "compare these two", "what changed between round 3 and round 4?" or "which of these 50 is most worth docking?" — the subject can be a selection, not just one object.
 

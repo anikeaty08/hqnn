@@ -28,14 +28,15 @@ The research question sits at the centre of the product: *does an HQNN hold its 
 
 | Section | What a user does there |
 |---|---|
-| **Predict** | Draw a molecule, paste SMILES, search a drug name or upload a file, and get a full Molecule Report: scorecard and radar chart, BOILED-Egg plot, drug-likeness rules, ADMET panel, atom-level heatmap, confidence on every number, quantum vs classical side by side, nearest approved drugs, and an interactive 3D view. |
-| **Batch Screening** | Upload a CSV or SDF, see a validation report before anything runs, then screen thousands of molecules in the background with a live progress bar. Sort, filter and shortlist the results. |
-| **Generative Studio** | Set goals with property sliders and must-pass rules. A generator proposes molecules, the HQNN scores them, and an optimiser improves them round by round while a live chart tracks the scores. Each candidate gets a synthesis route. |
-| **Docking & 3D** | Dock a molecule into a protein with AutoDock Vina, inspect the pose and contacts, and request a cinematic Blender render: an HD still and a turntable video. |
-| **Quantum Lab** | Choose a feature map, qubit count and depth, preview the circuit, train on a simulator, a noisy simulator or real quantum hardware, compare against classical baselines, and promote the best model into production. |
-| **Projects & Sharing** | Projects, side-by-side comparison, AI-written PDF reports, read-only share links, a REST API with keys, job alerts, an activity history and a 30-day Trash. |
+| **Predict** | Draw a molecule, paste SMILES, search a drug name or upload a file, and get a full Molecule Report: scorecard and radar chart, BOILED-Egg plot, drug-likeness rules, ADMET panel, atom-level heatmap, confidence on every number, quantum vs classical side by side, nearest approved drugs, and an interactive 3D view. Every number is checked against a constraint set, with a plain-language reason when it fails, and a known molecule's report shows the measured value alongside the prediction, not just the model's guess. |
+| **Batch Screening** | Upload a CSV or SDF, see a validation report before anything runs, then screen thousands of molecules in the background with a live progress bar. Sort, filter and shortlist the results against the same constraint sets used in Predict. |
+| **Generative Studio** | A design pipeline, not a button: start from scratch, a seed molecule, or a scaffold; set objectives as hard and soft constraints; watch generation run round by round with a live funnel (generated → valid → passed constraints → scored); compare and shortlist what comes out. |
+| **Docking & 3D** | Dock a molecule into a protein target with AutoDock Vina, inspect the pose and contacts, and request a cinematic Blender render: an HD still and a turntable video. |
+| **Quantum Lab** | Configure a circuit (feature map, qubit count, depth) and preview it, train on a simulator, a noisy simulator or real quantum hardware, always next to a classical baseline, sweep a parameter across a range to produce an ablation study, and promote a model only if it beats the one in production. |
+| **Projects & Sharing** | Shared or solo projects with roles, comments on any result, side-by-side comparison, AI-written PDF reports, read-only share links, a REST API with keys, job alerts, an activity history and a 30-day Trash. |
+| **Research Workspace** | Protein targets as first-class objects, a molecule funnel (new → screened → shortlisted → docked → lead), and the Discovery Board — a kanban view for dragging candidates through that funnel. |
 | **Agentic Discovery** | State a research goal. The agent proposes a plan with time and cost per step, runs it as a tracked campaign, stops for approval before anything expensive, and finishes with a research report. |
-| **Ask AI** | Available on every result rather than as a panel on every page. It already knows which molecule, job, chart or pose you are looking at. |
+| **Ask AI** | Available on every result rather than as a panel on every page. It already knows which molecule, job, chart, target or pose you are looking at. |
 
 ---
 
@@ -195,6 +196,11 @@ The diagrams show the shape of the system. These notes record the decisions behi
 |---|---|
 | [Upload validation](docs/design/upload-validation.md) | How a CSV or SDF goes from upload to a validated, confirmed screening job |
 | [AI agents](docs/design/ai-agents.md) | Ask AI and Agentic Discovery: tools, approvals, budgets, playbooks, memory, guardrails |
+| [Constraints](docs/design/constraints.md) | The shared hard/soft constraint system behind Predict, Batch Screening and Generative Studio |
+| [Predict and evidence](docs/design/predict-and-evidence.md) | The full Predict flow, separating prediction from evidence (model / literature / experimental), uncertainty |
+| [Generative Studio](docs/design/generative-studio.md) | Starting modes, objectives, round-by-round generation, structural validation, lineage |
+| [Quantum Lab](docs/design/quantum-lab.md) | Circuit configuration, training runs, sweeps for ablation studies, promotion |
+| [Research workspace](docs/design/research-workspace.md) | Shared projects, targets, the molecule funnel, the Discovery Board, comments |
 | [Data model](docs/design/data-model.md) | Normalisation to 4NF, history, soft delete, audit, retention |
 | [Realtime](docs/design/realtime.md) | The WebSocket protocol, event list, fan-out, reconnect and replay |
 | [Jobs](docs/design/jobs.md) | Job lifecycle, idempotency, retries, cancellation, Spot checkpoints, cost |
@@ -210,12 +216,13 @@ Built by one developer, in an order where each phase is usable on its own and th
 | Phase | Scope | Done when |
 |---|---|---|
 | **1. Research core** | Datasets, curation, scaffold splits, featurisation, multi-task HQNN, classical baselines, benchmark notebooks | The HQNN-vs-classical results table exists for all five assigned properties |
-| **2. Platform core** | FastAPI, auth, Predict and the Molecule Report, Quantum Lab, model registry | A user can predict a molecule and train a circuit from the website |
-| **3. Jobs & realtime** | SQS workers, the WebSocket hub, Batch Screening with upload validation, projects, history and Trash | 1,000 molecules uploaded, validated, screened and exported in one job, with live progress |
+| **2. Platform core** | FastAPI, auth, projects with roles, the constraint system, Predict and the Molecule Report, Quantum Lab (single runs), model registry | A user can predict a molecule against a constraint set and train a circuit from the website |
+| **3. Jobs & realtime** | SQS workers, the WebSocket hub, Batch Screening with upload validation, targets, the molecule funnel, history and Trash | 1,000 molecules uploaded, validated, screened and moved through the funnel in one job, with live progress |
 | **4. Ask AI** | Agent wiring, read-only tools, literature RAG, web search, memory, guardrails | Ask AI answers about the result on screen with real tool results and citations |
-| **5. Studio, docking, 3D** | Generator and optimiser, Vina docking, pose viewer, Blender render jobs | A goal-driven run returns ranked candidates; a top candidate is docked and rendered |
+| **5. Studio, docking, 3D** | Generator and optimiser (scratch and seed modes), Vina docking, pose viewer, Blender render jobs, the Discovery Board | A goal-driven run returns ranked candidates; a top candidate is docked, rendered, and dragged through the board |
 | **6. Agentic Discovery** | Playbooks, plan and step tables, approval gates, budget cap, workflow tracker, research report | A goal runs end to end, pauses for approval, and produces a report |
 | **7. AWS launch** | Terraform, CI/CD, monitoring, budget alerts | Public URL on AWS |
+| **Later** | Scaffold-constrained generation, quantum-experiment sweeps, comments, webhooks, a rendered evidence graph | Each ships once its phase-7 foundation is stable |
 
 Ask AI comes before Discovery on purpose: it is cheap, it exercises every tool Discovery will need, and it is useful from day one.
 

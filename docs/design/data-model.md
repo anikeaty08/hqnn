@@ -1,6 +1,6 @@
 # Data Model
 
-PostgreSQL 16 with pgvector, normalised to 4NF. Diagram: [`database-schema.png`](../diagrams/database-schema.png).
+PostgreSQL 16 with pgvector, normalised to 4NF. Diagram: [`database-schema.png`](../diagrams/database-schema.png) — the diagram shows the original seven blocks; the tables added since (collaboration, constraints, targets, the molecule funnel, quantum experiments, dataset ground truth) are documented below pending the next diagram refresh.
 
 ## Rules every table follows
 
@@ -40,9 +40,79 @@ A model can target several properties **and** be trained on several datasets. Th
 - `model_datasets(model_id, dataset_id, split)`
 - `model_metrics(model_id, metric, split, value)`
 
-A generation run's goals and its must-pass rules are independent in the same way, so they are `generation_goals` and `generation_constraints`. The `jsonb` columns for metrics and goals became real rows with keys.
+A generation run's goals and its must-pass rules are independent in the same way, which is the clean illustration of the principle — though in the actual design, `generation_runs` references a shared `constraint_set` rather than its own goals/constraints tables, so the same mechanism is reused by Predict and Batch Screening too. See [constraints.md](constraints.md).
 
 `jsonb` is still used where a value is genuinely one opaque payload: a tool call's arguments, an audit row's before/after snapshot.
+
+## Shared research infrastructure
+
+Added as the platform grew past the core five workflows. Each follows the same rules as everything above; full reasoning is in the linked note.
+
+### Collaboration
+
+```sql
+project_members(project_id FK, user_id FK, role, invited_by FK, invited_at, accepted_at)
+PRIMARY KEY (project_id, user_id)
+
+comments(id, project_id FK, entity_type, entity_id, author_id FK,
+         parent_id FK NULL, body, created_at, edited_at, deleted_at)
+```
+
+A project always has at least one member (its creator, as owner); sharing is inviting a second. `comments` is polymorphic like `audit_log` and soft-deleted like `chat_messages`. Details: [research-workspace.md](research-workspace.md).
+
+### Constraints
+
+```sql
+constraint_sets(id, project_id FK NULL, name NULL, created_by FK)
+constraint_rules(id, constraint_set_id FK, property_key FK, kind, operator,
+                  value_min, value_max, weight, direction)
+constraint_evaluations(id, constraint_set_id FK, molecule_id FK, prediction_run_id FK,
+                        passed_hard, soft_score, created_at)
+constraint_evaluation_results(id, evaluation_id FK, rule_id FK, actual_value, passed)
+```
+
+One system shared by Predict, Batch Screening and Generative Studio, following the same run/value split as `prediction_runs`/`prediction_values`. A preset is a named `constraint_set`; an ad hoc one has `name = NULL`. Full reasoning: [constraints.md](constraints.md).
+
+### Targets
+
+```sql
+targets(id, project_id FK, name, uniprot_id, notes, created_at)
+target_structures(id, target_id FK, pdb_id, label, source)
+```
+
+`docking_runs.target_id` and `generation_runs.target_id` reference this (both nullable). Details: [research-workspace.md](research-workspace.md).
+
+### Molecule funnel and lineage
+
+```sql
+-- added to project_molecules: stage  (new | screened | shortlisted | docked | lead)
+stage_history(id, project_molecule_id FK, from_stage, to_stage, changed_by FK NULL, changed_at)
+molecule_lineage(id, parent_molecule_id FK, child_molecule_id FK,
+                  produced_by_kind, produced_by_id, round_number)
+```
+
+`stage` is where a molecule sits in this project's pipeline; `molecule_lineage` is where it came from — kept separate because they answer different questions. Powers the Discovery Board. Details: [research-workspace.md](research-workspace.md), [generative-studio.md](generative-studio.md).
+
+### Quantum experiments
+
+```sql
+training_runs(id, job_id FK UNIQUE, dataset_id FK, property_key FK,
+               feature_map, qubits, layers, entanglement, backend,
+               sweep_id FK NULL, sweep_point_index, seed, promoted_model_id FK NULL)
+experiment_sweeps(id, project_id FK, varying_param, seeds_per_point, created_by FK)
+sweep_points(id, sweep_id FK, point_index, param_value)
+```
+
+A `training_runs` row is one Quantum Lab experiment — a 1:1 detail table under `jobs`, same pattern as `generation_runs` and `docking_runs`. Most runs never get a `promoted_model_id`; the lab notebook and the model registry are deliberately different sizes. Sweeps are how the ablation studies in `hqnn.md` actually get produced. Details: [quantum-lab.md](quantum-lab.md).
+
+### Dataset ground truth
+
+```sql
+dataset_labels(id, dataset_id FK, molecule_id FK, property_key FK, value, split)
+UNIQUE(dataset_id, molecule_id, property_key)
+```
+
+Lets a prediction for a molecule that happens to be in a training dataset show the actual measured value alongside the model's prediction. Details: [predict-and-evidence.md](predict-and-evidence.md).
 
 ## AI tables
 
