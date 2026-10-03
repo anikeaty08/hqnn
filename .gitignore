@@ -1,0 +1,2 @@
+# Editable Excalidraw sources stay local; only the exported images are committed
+*.excalidraw
