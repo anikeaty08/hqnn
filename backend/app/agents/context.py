@@ -1,0 +1,23 @@
+"""The tool context: who is acting and on what. It is passed to tools through the SDK's
+RunContextWrapper and is NEVER shown to the model, so the model cannot be talked into acting as
+another user or in another project (ai-agents.md "The tool context")."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+
+
+@dataclass(slots=True)
+class AppContext:
+    user_id: uuid.UUID
+    project_id: uuid.UUID | None = None
+    session_id: uuid.UUID | None = None
+    agent_run_id: uuid.UUID | None = None
+    mode: str = "ask"  # ask | discovery
+    tool_results: list[str] = field(default_factory=list)  # for the output guardrail: numbers must trace here
+    citations: list[dict] = field(default_factory=list)
+    send: object | None = None  # async callable(dict) to this user's socket (streaming)
+    has_subject: bool = False
+    trusted_context: list[str] = field(default_factory=list)  # the question + subject summary: numbers here are not 'invented'
+    extra_instructions: str = ""  # recalled memory + subject summary, appended to the system instructions

@@ -1,0 +1,64 @@
+"""Settings, read once from the environment. Secrets come from Secrets Manager via IAM in AWS,
+never from files committed to the repo."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_env: Literal["local", "test", "staging", "production"] = "local"
+    database_url: str = "postgresql+asyncpg://hqnn:hqnn@localhost:5432/hqnn"
+
+    auth_mode: Literal["dev", "cognito"] = "dev"
+    dev_jwt_secret: str = "change-me-dev-only"
+    cognito_region: str = "us-east-1"
+    cognito_user_pool_id: str = ""
+    cognito_app_client_id: str = ""
+
+    storage_backend: Literal["local", "aws"] = "local"
+    queue_backend: Literal["local", "aws"] = "local"
+    local_storage_dir: str = "./.data/storage"
+    s3_bucket: str = "hqnn-dev"
+    sqs_cpu_queue_url: str = ""
+    sqs_heavy_queue_url: str = ""
+    presign_expiry_seconds: int = 15 * 60
+    max_upload_bytes: int = 50 * 1024 * 1024
+
+    bedrock_model_id: str = "bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0"
+    bedrock_embed_model_id: str = "amazon.titan-embed-text-v2:0"
+    embedding_dim: int = 1024
+    embedding_backend: Literal["bedrock", "hash"] = "hash"  # "hash" = deterministic offline embedder for dev/tests
+    search_provider: Literal["tavily", "brave"] = "tavily"
+    tavily_api_key: str = ""
+    brave_api_key: str = ""
+    ask_max_turns: int = 8
+    discovery_max_steps: int = 12
+
+    prepared_dir: str = "./data/prepared"  # output of `python -m app.ml.cli build`
+    registry_dir: str = ""  # model registry root; default <local_storage_dir>/models
+    mlflow_tracking_uri: str = ""
+    redis_url: str = ""  # local development only; production fans out through Postgres NOTIFY
+
+    # limits (jobs.md "cost controls")
+    inline_validation_rows: int = 5_000
+    max_upload_rows: int = 100_000
+    chunk_size: int = 500
+    max_attempts: int = 3
+    per_user_concurrent_jobs: int = 4
+    daily_token_cap: int = 500_000
+    daily_gpu_minutes_cap: int = 120
+    daily_quantum_shots_cap: int = 20_000
+    api_rate_limit_per_minute: int = 120
+    ws_rate_limit_per_minute: int = 240
+    ws_ping_seconds: int = 25
+    trash_retention_days: int = 30
+    upload_retention_days: int = 30
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
