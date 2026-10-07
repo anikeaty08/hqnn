@@ -22,7 +22,7 @@ async def predict_properties(ctx: RunContextWrapper[AppContext], smiles: list[st
 
     Args:
         smiles: SMILES strings of the molecules.
-        properties: Optional property keys to return, e.g. ["herg", "solubility_logs"]. Omit for all.
+        properties: Optional property keys, e.g. ["mol_weight", "logp", "tpsa", "qed_exact", "herg", "solubility_logs"]. Omit for all; unknown keys are reported back with the valid list.
     """
     return _dump(await safe_call(ctx.context, "predict_properties", {"smiles": smiles, "properties": properties}))
 

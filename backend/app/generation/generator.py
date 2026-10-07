@@ -115,7 +115,7 @@ def crossover(a: str, b: str, rng: random.Random, max_tries: int = 20) -> str | 
     rng.shuffle(pool)
     for _ in range(max_tries):
         try:
-            builder = BRICS.BRICSBuild(pool[: rng.randint(2, min(4, len(pool)))], maxDepth=2, scrambleReagents=True)
+            builder = BRICS.BRICSBuild(pool[: rng.randint(2, min(4, len(pool)))], maxDepth=2, scrambleReagents=False)  # we shuffle with our own rng: BRICS would use the global one and break reproducibility
             m = next(builder, None)
         except Exception:  # noqa: BLE001
             continue

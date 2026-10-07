@@ -6,7 +6,7 @@ A web platform that predicts drug properties with a hybrid quantum-classical mod
 
 The research question sits at the centre of the product: *does an HQNN hold its own against classical models in early-stage drug screening?* Every prediction can be run with the quantum model, a classical model, or both side by side.
 
-> **Status:** system design complete. Implementation follows the build phases in [section 7](#7-build-phases).
+> **Status:** system design complete. **Phase 1 (research core) and the backend scaffold are implemented** in [`backend/`](backend/README.md); first real benchmark results are in [`docs/results/phase1-benchmark.md`](docs/results/phase1-benchmark.md). The frontend is not started. Implementation follows the build phases in [section 7](#7-build-phases).
 
 ---
 
@@ -253,8 +253,11 @@ Ask AI comes before Discovery on purpose: it is cheap, it exercises every tool D
 ## 9. Repository layout
 
 ```
+backend/      FastAPI API + workers, Phase 1 research core (app/ml), tests  — see backend/README.md
+infra/        Terraform for AWS
 docs/
   diagrams/   system design diagrams (PNG and SVG)
   design/     design notes — the decisions behind the diagrams
+  results/    benchmark results (Phase 1)
 README.md     this document
 ```

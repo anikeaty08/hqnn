@@ -38,9 +38,20 @@ async def predict_properties(ctx: AppContext, smiles: list[str], properties: lis
     async with session_scope() as db:
         for s in smiles:
             rep = await PredictionService(db).predict(ctx.user_id, _valid(s), ctx.project_id)
-            vals = {k: {"value": round(v["value"], 4), "confidence": v["confidence_label"]} for k, v in rep.predictions.items() if not properties or k in properties}
-            comp = {k: round(v, 3) for k, v in rep.computed["values"].items() if not properties or k in properties}
-            out.append({"smiles": rep.smiles, "predicted": vals, "computed_exactly": comp, "warnings": rep.warnings, "model_version": rep.model_version})
+            wanted = set(properties or [])
+            known = set(rep.predictions) | set(rep.computed["values"])
+            unknown = sorted(wanted - known)
+            # A filter that matches nothing must not look like "no data": if the model guessed a wrong key
+            # (molecular_weight vs mol_weight), return everything and say which keys exist.
+            use_filter = bool(wanted) and not unknown == sorted(wanted)
+            keep = (lambda k: k in wanted) if use_filter else (lambda k: True)
+            vals = {k: {"value": round(v["value"], 4), "confidence": v["confidence_label"]} for k, v in rep.predictions.items() if keep(k)}
+            comp = {k: round(v, 3) for k, v in rep.computed["values"].items() if keep(k)}
+            entry = {"smiles": rep.smiles, "predicted": vals, "computed_exactly": comp, "warnings": rep.warnings, "model_version": rep.model_version}
+            if unknown:
+                entry["unknown_properties"] = unknown
+                entry["available_property_keys"] = sorted(known)
+            out.append(entry)
     return {"molecules": out, "note": "Predictions are screening aids, not clinical evidence."}
 
 
