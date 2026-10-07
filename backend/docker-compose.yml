@@ -1,0 +1,32 @@
+# Local development: Postgres 16 + pgvector, Redis (local only), MLflow, API and a cpu worker.
+# `docker compose up` then `docker compose exec api alembic upgrade head`.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment: { POSTGRES_USER: hqnn, POSTGRES_PASSWORD: hqnn, POSTGRES_DB: hqnn }
+    ports: ["5432:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U hqnn"], interval: 5s, retries: 10 }
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.16.0
+    command: mlflow server --host 0.0.0.0 --backend-store-uri sqlite:///mlflow/mlflow.db --default-artifact-root /mlflow/artifacts
+    ports: ["5000:5000"]
+    volumes: ["mlflow:/mlflow"]
+  api:
+    build: .
+    env_file: .env
+    environment: { DATABASE_URL: "postgresql+asyncpg://hqnn:hqnn@db:5432/hqnn" }
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["8000:8000"]
+    volumes: ["./.data:/srv/.data"]
+  worker:
+    build: .
+    command: ["python", "-m", "app.worker", "--queue", "cpu"]
+    env_file: .env
+    environment: { DATABASE_URL: "postgresql+asyncpg://hqnn:hqnn@db:5432/hqnn" }
+    depends_on: { db: { condition: service_healthy } }
+    volumes: ["./.data:/srv/.data"]
+volumes: { pgdata: {}, mlflow: {} }

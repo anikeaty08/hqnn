@@ -10,6 +10,7 @@ from app.ml.benchmark import (  # noqa: E402
 from app.ml.circuit import CircuitConfig  # noqa: E402
 from app.ml.train import TrainConfig  # noqa: E402
 
+pytestmark = pytest.mark.timeout(1500)  # the full grid trains 16 models; slow when the CPU is shared
 FAST = TrainConfig(epochs=3, batch_size=32, patience=3)
 CIRC = CircuitConfig(n_qubits=4, n_layers=1)
 

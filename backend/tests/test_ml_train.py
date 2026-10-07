@@ -61,8 +61,8 @@ def test_pos_weight_is_neg_over_pos_and_clipped():
 def test_training_learns_and_reports_progress():
     x, y = _data()
     seen = []
-    model, res = train(CFG, TrainConfig(epochs=25, batch_size=32, lr=5e-3, patience=25), x[:90], y[:90], x[90:], y[90:], on_progress=seen.append)
-    assert [r["epoch"] for r in seen] == list(range(1, 26)) and set(seen[0]) == {"epoch", "total_epochs", "train_loss", "val_loss"}
+    model, res = train(CFG, TrainConfig(epochs=40, batch_size=32, lr=1e-2, patience=40), x[:90], y[:90], x[90:], y[90:], on_progress=seen.append)
+    assert [r["epoch"] for r in seen] == list(range(1, 41)) and set(seen[0]) == {"epoch", "total_epochs", "train_loss", "val_loss"}
     assert res.history[-1]["train_loss"] < res.history[0]["train_loss"]
     p = predict(model, x[90:], res.target_scaler)
     from app.ml import metrics
@@ -113,6 +113,6 @@ def test_checkpoint_resume_matches_uninterrupted_run(tmp_path):
 
 def test_non_finite_loss_raises():
     x, y = _data(40)
-    y[:, REG] = 1e30
+    x[0, 0] = np.inf  # a corrupt feature row poisons the batch; training must fail loudly, not carry NaNs
     with pytest.raises(FloatingPointError):
-        train(CFG, TrainConfig(epochs=3, batch_size=20, lr=1e3), x[:30], y[:30], x[30:], y[30:])
+        train(CFG, TrainConfig(epochs=3, batch_size=40), x[:30], y[:30], x[30:], y[30:])

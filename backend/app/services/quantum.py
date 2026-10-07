@@ -6,7 +6,7 @@ the same approval gate Discovery uses; a sweep fans out into one run per point p
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -87,7 +87,7 @@ class QuantumService:
     async def start(self, user_id: uuid.UUID, project_id: uuid.UUID, cfg: LabConfig, sweep: tuple[uuid.UUID, int] | None = None) -> tuple[TrainingRun, Job]:
         await require_project(self.db, user_id, project_id, "editor")
         cfg.validate()
-        payload = {"lab": cfg.__dict__.copy(), **({"sweep_id": str(sweep[0])} if sweep else {})}
+        payload = {"lab": asdict(cfg), **({"sweep_id": str(sweep[0])} if sweep else {})}
         hardware = cfg.backend == "real_hardware"
         if hardware:
             cfg.device_arn = cfg.device_arn or braket.DEFAULT_DEVICE
@@ -95,7 +95,7 @@ class QuantumService:
             payload["backend"], payload["shots"] = "real_hardware", cfg.shots
         job = await JobService(self.db).create(user_id, "training", payload, project_id=project_id, defer_send=hardware)
         run = TrainingRun(job_id=job.id, project_id=project_id, property_key=cfg.property_key, feature_map=cfg.feature_map, qubits=cfg.qubits,
-                          layers=cfg.layers, entanglement=cfg.entanglement, backend=cfg.backend, seed=cfg.seed, settings=cfg.__dict__.copy(),
+                          layers=cfg.layers, entanglement=cfg.entanglement, backend=cfg.backend, seed=cfg.seed, settings=asdict(cfg),
                           sweep_id=sweep[0] if sweep else None, sweep_point_index=sweep[1] if sweep else None)  # fmt: skip
         self.db.add(run)
         if hardware:  # same costed-action pattern as Discovery's gates: estimate, explicit click, who approved
@@ -165,7 +165,7 @@ class QuantumService:
 
     @staticmethod
     def _apply(base: LabConfig, param: str, value, seed: int) -> LabConfig:
-        d = base.__dict__.copy()
+        d = asdict(base)
         d["seed"] = seed
         if param == "noise_p":
             d["noise_p"] = float(value)

@@ -1,0 +1,9 @@
+output "alb_dns_name" { value = aws_lb.main.dns_name }
+output "cognito_user_pool_id" { value = aws_cognito_user_pool.main.id }
+output "cognito_app_client_id" { value = aws_cognito_user_pool_client.web.id }
+output "data_bucket" { value = aws_s3_bucket.data.bucket }
+output "ecr_api" { value = aws_ecr_repository.api.repository_url }
+output "ecr_heavy" { value = aws_ecr_repository.heavy.repository_url }
+output "cpu_queue_url" { value = aws_sqs_queue.q["cpu"].url }
+output "heavy_queue_url" { value = aws_sqs_queue.q["heavy"].url }
+output "batch_job_queue" { value = aws_batch_job_queue.heavy.name }
