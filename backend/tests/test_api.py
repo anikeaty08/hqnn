@@ -1,0 +1,286 @@
+import uuid
+
+import pytest
+
+from tests.conftest import auth
+
+pytestmark = pytest.mark.asyncio
+A, B, E = auth("alice"), auth("bob"), auth("eve")
+
+
+async def mkproject(client, headers=A, name="Kinases"):
+    r = await client.post("/projects", json={"name": name}, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def share_with(client, pid, who="bob", role="editor"):
+    await client.get("/me", headers=auth(who))  # first sign-in creates the user
+    assert (await client.post(f"/projects/{pid}/members", json={"email": f"{who}@example.com", "role": role}, headers=A)).status_code == 201
+    assert (await client.post(f"/projects/{pid}/accept", headers=auth(who))).status_code == 204
+
+
+async def test_health_ready_and_auth_required(client):
+    assert (await client.get("/health")).json() == {"status": "ok"}
+    assert (await client.get("/ready")).json() == {"status": "ready"}
+    r = await client.get("/me")
+    assert r.status_code == 401 and r.json()["error"]["code"] == "unauthorized" and r.headers["www-authenticate"] == "Bearer"
+    assert (await client.get("/me", headers={"Authorization": "Bearer nope"})).status_code == 401
+    me = (await client.get("/me", headers=A)).json()
+    assert me["email"] == "alice@example.com" and me["auth"] == "jwt"
+    assert (await client.get("/me", headers=A)).json()["id"] == me["id"]  # the same user on the next call
+
+
+async def test_security_headers_and_request_id(client):
+    r = await client.get("/health", headers={"x-request-id": "abc123"})
+    assert r.headers["x-request-id"] == "abc123" and r.headers["x-content-type-options"] == "nosniff" and "max-age" in r.headers["strict-transport-security"]
+
+
+async def test_project_crud_and_creator_is_sole_owner(client):
+    pid = await mkproject(client)
+    got = (await client.get(f"/projects/{pid}", headers=A)).json()
+    assert got["role"] == "owner" and got["name"] == "Kinases"
+    members = (await client.get(f"/projects/{pid}/members", headers=A)).json()
+    assert len(members) == 1 and members[0]["role"] == "owner" and members[0]["accepted"]
+    assert (await client.patch(f"/projects/{pid}", json={"name": "Renamed"}, headers=A)).json()["name"] == "Renamed"
+    assert [p["id"] for p in (await client.get("/projects", headers=A)).json()] == [pid]
+    assert (await client.post("/projects", json={"name": ""}, headers=A)).status_code == 422
+
+
+async def test_stranger_gets_404_never_403_on_every_project_route(client):
+    pid = await mkproject(client)
+    for method, url in [("get", f"/projects/{pid}"), ("get", f"/projects/{pid}/members"), ("get", f"/projects/{pid}/board"), ("get", f"/projects/{pid}/targets"),
+                        ("get", f"/projects/{pid}/activity"), ("get", f"/projects/{pid}/export"), ("get", "/uploads/" + str(uuid.uuid4()) + "/report")]:  # fmt: skip
+        r = await getattr(client, method)(url, headers=E)
+        assert r.status_code == 404, (url, r.status_code)
+    assert (await client.patch(f"/projects/{pid}", json={"name": "x"}, headers=E)).status_code == 404
+    assert (await client.post(f"/projects/{pid}/molecules", json={"smiles": "CCO"}, headers=E)).status_code == 404
+
+
+async def test_roles_viewer_reads_but_cannot_write_editor_writes_but_cannot_invite(client):
+    pid = await mkproject(client)
+    await share_with(client, pid, "bob", "viewer")
+    assert (await client.get(f"/projects/{pid}", headers=B)).json()["role"] == "viewer"
+    assert (await client.post(f"/projects/{pid}/molecules", json={"smiles": "CCO"}, headers=B)).status_code == 403  # a member lacking the role: 403
+    assert (await client.post(f"/projects/{pid}/comments", json={"entity_type": "molecule", "entity_id": str(uuid.uuid4()), "body": "hi"}, headers=B)).status_code == 201  # viewers comment
+    assert (await client.put(f"/projects/{pid}/members/{(await client.get('/me', headers=B)).json()['id']}", json={"role": "editor"}, headers=B)).status_code == 403
+    bob = (await client.get("/me", headers=B)).json()["id"]
+    assert (await client.put(f"/projects/{pid}/members/{bob}", json={"role": "editor"}, headers=A)).status_code == 204
+    assert (await client.post(f"/projects/{pid}/molecules", json={"smiles": "CCO"}, headers=B)).status_code == 201
+    assert (await client.post(f"/projects/{pid}/members", json={"email": "eve@example.com", "role": "viewer"}, headers=B)).status_code == 403  # only the owner invites
+
+
+async def test_pending_invite_grants_no_access_until_accepted(client):
+    pid = await mkproject(client)
+    await client.get("/me", headers=B)
+    await client.post(f"/projects/{pid}/members", json={"email": "bob@example.com", "role": "editor"}, headers=A)
+    assert (await client.get(f"/projects/{pid}", headers=B)).status_code == 404
+    await client.post(f"/projects/{pid}/accept", headers=B)
+    assert (await client.get(f"/projects/{pid}", headers=B)).status_code == 200
+
+
+async def test_owner_cannot_be_demoted_or_removed_and_duplicates_conflict(client):
+    pid = await mkproject(client)
+    await share_with(client, pid)
+    me = (await client.get("/me", headers=A)).json()["id"]
+    assert (await client.put(f"/projects/{pid}/members/{me}", json={"role": "viewer"}, headers=A)).status_code == 409
+    assert (await client.delete(f"/projects/{pid}/members/{me}", headers=A)).status_code == 409
+    assert (await client.post(f"/projects/{pid}/members", json={"email": "bob@example.com", "role": "viewer"}, headers=A)).status_code == 409
+    assert (await client.post(f"/projects/{pid}/members", json={"email": "ghost@example.com", "role": "viewer"}, headers=A)).status_code == 404
+    bob = (await client.get("/me", headers=B)).json()["id"]
+    assert (await client.delete(f"/projects/{pid}/members/{bob}", headers=B)).status_code == 204  # a member may leave
+    assert (await client.get(f"/projects/{pid}", headers=B)).status_code == 404
+
+
+async def test_molecules_are_stored_once_across_users_and_standardised(client):
+    p1, p2 = await mkproject(client, A, "A"), await mkproject(client, B, "B")
+    r1 = (await client.post(f"/projects/{p1}/molecules", json={"smiles": "OCC", "label": "mine"}, headers=A)).json()
+    r2 = (await client.post(f"/projects/{p2}/molecules", json={"smiles": "C(O)C"}, headers=B)).json()
+    r3 = (await client.post(f"/projects/{p1}/molecules", json={"smiles": "CC(=O)[O-].[Na+]"}, headers=A)).json()
+    assert r1["molecule_id"] == r2["molecule_id"] and r1["smiles"] == "CCO" and r3["smiles"] == "CC(=O)O"  # one shared row, salt stripped
+    assert (await client.post(f"/projects/{p1}/molecules", json={"smiles": "not-a-molecule"}, headers=A)).status_code == 422
+    board = (await client.get(f"/projects/{p1}/board", headers=A)).json()
+    assert board["stages"] == ["new", "screened", "shortlisted", "docked", "lead"] and len(board["columns"]["new"]) == 2
+
+
+async def test_board_drag_updates_stage_and_writes_history(client):
+    from sqlalchemy import select
+
+    from app.core.db import session_scope
+    from app.models.core import StageHistory
+
+    pid = await mkproject(client)
+    mid = (await client.post(f"/projects/{pid}/molecules", json={"smiles": "CCN"}, headers=A)).json()["molecule_id"]
+    assert (await client.put(f"/projects/{pid}/molecules/{mid}/stage", json={"stage": "lead"}, headers=A)).json()["stage"] == "lead"
+    assert (await client.put(f"/projects/{pid}/molecules/{mid}/stage", json={"stage": "nonsense"}, headers=A)).status_code == 422
+    async with session_scope() as db:
+        hist = (await db.execute(select(StageHistory).order_by(StageHistory.changed_at))).scalars().all()
+    assert [(h.from_stage, h.to_stage) for h in hist] == [(None, "new"), ("new", "lead")] and hist[-1].changed_by is not None
+
+
+async def test_predict_without_a_model_returns_exact_rdkit_values_and_says_so(client):
+    pid = await mkproject(client)
+    r = await client.post("/predict", json={"smiles": "CC(=O)Oc1ccccc1C(=O)O", "project_id": pid, "name": "aspirin"}, headers=A)
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    assert rep["computed"]["values"]["mol_weight"] == pytest.approx(180.16, abs=0.01) and rep["predictions"] == {}
+    assert any("no production" in w for w in rep["warnings"]) and rep["disclaimer"].startswith("Predictions are screening aids")
+    assert rep["similar_drugs"][0]["name"] == "aspirin" and rep["computed"]["rules"]["lipinski"]["passed"]
+    board = (await client.get(f"/projects/{pid}/board", headers=A)).json()
+    assert board["columns"]["screened"][0]["name"] == "aspirin"  # a prediction moves it to 'screened' automatically
+    assert (await client.post("/predict", json={"smiles": "nope"}, headers=A)).status_code == 422
+
+
+async def test_predict_history_and_rerun_prefill(client):
+    mid = (await client.post("/predict", json={"smiles": "CCO"}, headers=A)).json()
+    run = mid["run_id"]
+    assert (await client.get(f"/predict/runs/{run}/rerun", headers=A)).json()["smiles"] == "CCO"
+    hist = (await client.get(f"/molecules/{mid['molecule_id']}/history", headers=A)).json()
+    assert [h["run_id"] for h in hist] == [run]
+    assert (await client.get(f"/molecules/{mid['molecule_id']}/history", headers=B)).json() == []  # my history only
+
+
+async def test_constraints_presets_create_evaluate_and_why(client):
+    presets = (await client.get("/constraints/presets", headers=A)).json()
+    assert {p["name"] for p in presets} == {"Drug-like", "Oral drug", "CNS-active"} and all(p["global"] for p in presets)
+    drug_like = next(p for p in presets if p["name"] == "Drug-like")["id"]
+    ok = (await client.post(f"/constraints/{drug_like}/evaluate", json={"values": {"mol_weight": 300, "logp": 2, "hbd": 1, "hba": 4}}, headers=A)).json()
+    bad = (await client.post(f"/constraints/{drug_like}/evaluate", json={"values": {"mol_weight": 612, "logp": 5.7, "hbd": 1, "hba": 4}}, headers=A)).json()
+    assert ok["passed_hard"] and not bad["passed_hard"] and "mol_weight: actual 612 (must < 500)" in bad["explanation"]
+    pid = await mkproject(client)
+    rules = [{"property_key": "mol_weight", "kind": "hard", "operator": "lt", "value_max": 200}, {"property_key": "logp", "kind": "soft", "operator": "lt", "value_max": 2, "weight": 2}]
+    adhoc = (await client.post("/constraints", json={"project_id": pid, "rules": rules}, headers=A)).json()
+    named = (await client.post("/constraints", json={"project_id": pid, "name": "Tight", "rules": rules}, headers=A)).json()
+    names = {p["name"] for p in (await client.get(f"/constraints/presets?project_id={pid}", headers=A)).json()}
+    assert "Tight" in names and adhoc["name"] is None and len(names) == 4  # ad hoc sets never appear in the preset list
+    assert (await client.get(f"/constraints/presets?project_id={pid}", headers=E)).status_code == 404
+    assert (await client.post("/constraints", json={"project_id": pid, "rules": [{"property_key": "x", "kind": "hard", "operator": "range", "value_min": 2, "value_max": 1}]}, headers=A)).status_code == 422
+    assert (await client.post("/constraints", json={"name": "global-spam", "rules": rules}, headers=A)).status_code == 422  # a named preset must belong to a project
+
+
+async def test_predict_with_constraints_shows_breakdown_beside_the_prediction(client):
+    pid = await mkproject(client)
+    drug_like = next(p for p in (await client.get("/constraints/presets", headers=A)).json() if p["name"] == "Drug-like")["id"]
+    rep = (await client.post("/predict", json={"smiles": "CC(=O)Oc1ccccc1C(=O)O", "project_id": pid, "constraint_set_id": drug_like}, headers=A)).json()
+    assert rep["constraints"]["passed_hard"] and len(rep["constraints"]["results"]) == 4
+    tight = (await client.post("/constraints", json={"project_id": pid, "rules": [{"property_key": "mol_weight", "kind": "hard", "operator": "lt", "value_max": 100}]}, headers=A)).json()["id"]
+    rep2 = (await client.post("/predict", json={"smiles": "CC(=O)Oc1ccccc1C(=O)O", "constraint_set_id": tight}, headers=A)).json()
+    assert not rep2["constraints"]["passed_hard"] and rep2["constraints"]["results"][0]["actual"] == pytest.approx(180.16, abs=0.01)
+
+
+async def test_comments_are_threaded_member_only_and_author_editable(client):
+    pid = await mkproject(client)
+    await share_with(client, pid, "bob", "viewer")
+    eid = str(uuid.uuid4())
+    root = (await client.post(f"/projects/{pid}/comments", json={"entity_type": "molecule", "entity_id": eid, "body": "Why is this toxic?"}, headers=A)).json()
+    reply = (await client.post(f"/projects/{pid}/comments", json={"entity_type": "molecule", "entity_id": eid, "body": "hERG", "parent_id": root["id"]}, headers=B)).json()
+    assert reply["parent_id"] == root["id"]
+    lst = (await client.get(f"/projects/{pid}/comments", params={"entity_type": "molecule", "entity_id": eid}, headers=A)).json()
+    assert [c["body"] for c in lst] == ["Why is this toxic?", "hERG"]
+    assert (await client.get(f"/projects/{pid}/comments", params={"entity_type": "molecule", "entity_id": eid}, headers=E)).status_code == 404
+    assert (await client.post(f"/projects/{pid}/comments", json={"entity_type": "banana", "entity_id": eid, "body": "x"}, headers=A)).status_code == 422
+    assert (await client.post(f"/projects/{pid}/comments", json={"entity_type": "molecule", "entity_id": eid, "body": "x", "parent_id": str(uuid.uuid4())}, headers=A)).status_code == 404
+
+
+async def test_trash_soft_delete_restore_window_and_purge(client):
+    from datetime import timedelta
+
+    from sqlalchemy import update
+
+    from app.core.db import session_scope
+    from app.models.base import utcnow
+    from app.models.core import Project
+    from app.services.projects import ProjectService
+
+    pid = await mkproject(client)
+    assert (await client.delete(f"/projects/trash/project/{pid}", headers=E)).status_code == 404
+    assert (await client.delete(f"/projects/trash/project/{pid}", headers=A)).status_code == 204
+    assert (await client.get(f"/projects/{pid}", headers=A)).status_code == 404 and (await client.get("/projects", headers=A)).json() == []  # gone from every query
+    t = (await client.get("/projects/trash", headers=A)).json()
+    assert t[0]["id"] == pid and t[0]["entity"] == "project"
+    assert (await client.post(f"/projects/trash/project/{pid}/restore", headers=A)).status_code == 204
+    assert (await client.get(f"/projects/{pid}", headers=A)).status_code == 200
+    await client.delete(f"/projects/trash/project/{pid}", headers=A)
+    async with session_scope() as db:  # 31 days later
+        await db.execute(update(Project).where(Project.id == uuid.UUID(pid)).values(deleted_at=utcnow() - timedelta(days=31)))
+    assert (await client.get("/projects/trash", headers=A)).json() == []  # outside the window it no longer shows
+    assert (await client.post(f"/projects/trash/project/{pid}/restore", headers=A)).status_code == 409
+    async with session_scope() as db:
+        counts = await ProjectService(db).purge_expired()
+    assert counts["project"] == 1
+
+
+async def test_audit_activity_records_changes_with_before_after(client):
+    pid = await mkproject(client)
+    await client.patch(f"/projects/{pid}", json={"name": "Second"}, headers=A)
+    act = (await client.get(f"/projects/{pid}/activity", headers=A)).json()
+    upd = next(a for a in act if a["action"] == "update")
+    assert upd["before"]["name"] == "Kinases" and upd["after"]["name"] == "Second" and {a["action"] for a in act} >= {"create", "update"}
+
+
+async def test_api_keys_work_are_hashed_shown_once_and_revocable(client):
+    from sqlalchemy import select
+
+    from app.core.db import session_scope
+    from app.models.support import ApiKey
+
+    created = (await client.post("/api-keys", json={"name": "ci"}, headers=A)).json()
+    key = created["key"]
+    assert key.startswith("hq_") and "key" not in (await client.get("/api-keys", headers=A)).json()[0]  # never shown again
+    async with session_scope() as db:
+        row = (await db.execute(select(ApiKey))).scalar_one()
+    assert row.key_hash != key and key not in str(row.__dict__)
+    me = (await client.get("/me", headers={"X-API-Key": key})).json()
+    assert me["auth"] == "api_key"
+    pid = (await client.post("/projects", json={"name": "via key"}, headers={"X-API-Key": key})).status_code
+    assert pid == 201
+    assert (await client.get("/me", headers={"X-API-Key": "hq_" + "x" * 40})).status_code == 401
+    assert (await client.delete(f"/api-keys/{created['id']}", headers=B)).status_code == 404  # not yours
+    assert (await client.delete(f"/api-keys/{created['id']}", headers=A)).status_code == 204
+    assert (await client.get("/me", headers={"X-API-Key": key})).status_code == 401
+
+
+async def test_share_links_are_read_only_expiring_and_revocable(client):
+    pid = await mkproject(client)
+    s = (await client.post("/share", json={"project_id": pid, "days": 7}, headers=A)).json()
+    pub = await client.get(f"/s/{s['token']}")  # no credentials
+    assert pub.status_code == 200 and pub.json()["kind"] == "project" and pub.json()["name"] == "Kinases"
+    assert (await client.get("/s/not-a-token")).status_code == 404
+    assert (await client.post("/share", json={"project_id": pid}, headers=E)).status_code == 404
+    assert (await client.post("/share", json={}, headers=A)).status_code == 422 and (await client.post("/share", json={"project_id": pid, "report_id": pid}, headers=A)).status_code == 422
+    assert (await client.delete(f"/share/{s['id']}", headers=A)).status_code == 204
+    assert (await client.get(f"/s/{s['token']}")).status_code == 404
+    mid = (await client.post(f"/projects/{pid}/molecules", json={"smiles": "CCO"}, headers=A)).json()["molecule_id"]
+    m = (await client.post("/share", json={"molecule_id": mid, "days": 1}, headers=A)).json()
+    assert (await client.get(f"/s/{m['token']}")).json()["smiles"] == "CCO"
+
+
+async def test_export_csv_escapes_formula_cells_sdf_and_json(client):
+    pid = await mkproject(client)
+    await client.post(f"/projects/{pid}/molecules", json={"smiles": "CCO", "name": "=cmd|' /C calc'!A0", "label": "+evil"}, headers=A)
+    csv = await client.get(f"/projects/{pid}/export?format=csv", headers=A)
+    assert csv.status_code == 200 and "'=cmd" in csv.text and "'+evil" in csv.text and csv.headers["content-disposition"].startswith("attachment")
+    assert not any(line.startswith(("=", "+", "-", "@")) for line in csv.text.splitlines())
+    sdf = (await client.get(f"/projects/{pid}/export?format=sdf", headers=A)).text
+    assert "$$$$" in sdf and ">  <inchikey>" in sdf
+    assert (await client.get(f"/projects/{pid}/export?format=json", headers=A)).json()[0]["smiles"] == "CCO"
+    assert (await client.get(f"/projects/{pid}/export?format=xlsx", headers=A)).status_code == 422
+
+
+async def test_delete_account_purges_owned_projects_and_logs_it(client):
+    from sqlalchemy import select
+
+    from app.core.db import session_scope
+    from app.models.core import Project
+    from app.models.support import AuditLog
+
+    pid = await mkproject(client, B, "bobs")
+    assert (await client.delete("/me", headers=B)).status_code == 204
+    async with session_scope() as db:
+        assert (await db.execute(select(Project).where(Project.id == uuid.UUID(pid)))).scalar_one_or_none() is None
+        assert (await db.execute(select(AuditLog).where(AuditLog.action == "delete_account"))).scalar_one_or_none() is not None
+    assert (await client.get("/me", headers=B)).status_code == 401  # the account is gone
+
+
+async def test_openapi_hidden_in_production_only(client):
+    assert (await client.get("/openapi.json")).status_code == 200

@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+.data/
+.env
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+mlruns/
+*.egg-info/
+data/prepared/
+data/cache/
+results/
+models/
+notebooks/.ipynb_checkpoints/

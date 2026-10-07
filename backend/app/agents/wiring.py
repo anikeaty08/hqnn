@@ -1,0 +1,151 @@
+"""How an agent is put together on the OpenAI Agents SDK (diagram agent-design; ai-agents.md).
+
+    Agent(name, instructions, model=LitellmModel("bedrock/<claude>"), model_settings, tools,
+          input_guardrails, output_guardrails, output_type, hooks)
+
+Claude on Amazon Bedrock through the SDK's LiteLLM adapter; switching to a GPT model is one setting.
+The SDK owns the call-model → run-tools → repeat loop (`max_turns` caps it); we do not hand-write it.
+Tracing never leaves the AWS account: the SDK's upload to OpenAI is disabled.
+
+The SDK is imported lazily so the API/worker start without it when it is not needed."""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from app.agents import guardrails, instructions
+from app.agents.catalog import ask_tool_names
+from app.agents.context import AppContext
+from app.agents.tool_impl import safe_call
+from app.config import get_settings
+
+log = logging.getLogger(__name__)
+_configured = False
+
+
+class Citation(BaseModel):
+    kind: Literal["literature", "web", "platform"]
+    id: str
+    title: str = ""
+    url: str | None = None
+
+
+class AskAnswer(BaseModel):
+    """Typed output: the UI renders citations and the confidence chip from fields, never by parsing prose."""
+
+    text: str = Field(description="The answer. Every number must come from a tool result.")
+    citations: list[Citation] = Field(default_factory=list)
+    confidence: Literal["high", "medium", "low"] = "medium"
+
+
+class PlannerChoice(BaseModel):
+    playbook: Literal["screen", "optimise", "dock", "explain", "report"]
+    rationale: str
+    seed_smiles: str | None = None
+    pdb_id: str | None = None
+    property: str | None = None
+    query: str | None = None
+    top_k: int | None = Field(default=None, ge=1, le=100)
+    missing: list[str] = Field(default_factory=list, description="Required parameters the context does not provide")
+
+
+def configure_sdk() -> None:
+    """Once per process: no tracing upload to OpenAI (conversation data stays in the AWS account)."""
+    global _configured
+    if _configured:
+        return
+    from agents import set_tracing_disabled
+
+    set_tracing_disabled(True)
+    _configured = True
+
+
+def model() -> Any:
+    from agents.extensions.models.litellm_model import LitellmModel
+
+    return LitellmModel(model=get_settings().bedrock_model_id)
+
+
+def _text_of_input(inp: Any) -> str:
+    if isinstance(inp, str):
+        return inp
+    if isinstance(inp, list):
+        for it in reversed(inp):
+            if isinstance(it, dict) and it.get("role") == "user":
+                c = it.get("content")
+                return c if isinstance(c, str) else " ".join(p.get("text", "") for p in c if isinstance(p, dict))
+    return ""
+
+
+def build_tools() -> list[Any]:
+    """Read-only tools as SDK function tools. Ask AI is given only these: a write tool does not exist
+    in its toolset (checked against the catalogue below)."""
+    from app.agents.sdk_tools import TOOLS
+
+    assert {t.name for t in TOOLS} == set(ask_tool_names()), "the SDK toolset must match the read-only catalogue exactly"
+    return list(TOOLS)
+
+
+def build_hooks(emit) -> Any:
+    """Lifecycle → events: chat.started, chat.tool_call, chat.tool_result. `emit(kind, payload)` is async."""
+    from agents import AgentHooks
+
+    class Hooks(AgentHooks):
+        async def on_start(self, context, agent) -> None:
+            await emit("chat.started", {})
+
+        async def on_tool_start(self, context, agent, tool) -> None:
+            await emit("chat.tool_call", {"tool": tool.name})
+            log.info("tool_start", extra={"user_id": str(context.context.user_id)})
+
+        async def on_tool_end(self, context, agent, tool, result) -> None:
+            await emit("chat.tool_result", {"tool": tool.name})
+
+    return Hooks()
+
+
+def build_guardrails() -> tuple[list[Any], list[Any]]:
+    from agents import GuardrailFunctionOutput, RunContextWrapper, input_guardrail, output_guardrail
+
+    @input_guardrail(name="relevance_and_injection")
+    async def input_gr(ctx: RunContextWrapper[AppContext], agent, inp) -> GuardrailFunctionOutput:
+        v = guardrails.classify_request(_text_of_input(inp), ctx.context.has_subject)
+        return GuardrailFunctionOutput(output_info=v, tripwire_triggered=not v.allowed)
+
+    @output_guardrail(name="numbers_traceable")
+    async def output_gr(ctx: RunContextWrapper[AppContext], agent, output: AskAnswer) -> GuardrailFunctionOutput:
+        v = guardrails.check_output(output.text, ctx.context.tool_results, ctx.context.trusted_context)
+        return GuardrailFunctionOutput(output_info=v, tripwire_triggered=not v.ok)
+
+    return [input_gr], [output_gr]
+
+
+def build_ask_agent(emit) -> Any:
+    configure_sdk()
+    from agents import Agent, ModelSettings, RunContextWrapper
+
+    ins, outs = build_guardrails()
+
+    def dynamic_instructions(ctx: RunContextWrapper[AppContext], agent) -> str:
+        return instructions.ASK + ctx.context.extra_instructions
+
+    return Agent[AppContext](
+        name="Ask", instructions=dynamic_instructions, model=model(), model_settings=ModelSettings(temperature=0.2), tools=build_tools(),
+        input_guardrails=ins, output_guardrails=outs, output_type=AskAnswer, hooks=build_hooks(emit),
+    )  # fmt: skip
+
+
+def build_planner_agent() -> Any:
+    """Discovery's planning agent: read-only research tools, typed output. It cannot start anything;
+    the platform composes the plan from the chosen playbook and the user approves it."""
+    configure_sdk()
+    from agents import Agent, ModelSettings
+
+    ins, _ = build_guardrails()
+    tools = [t for t in build_tools() if t.name in ("search_literature", "lookup_pubchem")]
+    return Agent[AppContext](name="Discovery planner", instructions=instructions.DISCOVERY_PLANNER, model=model(), model_settings=ModelSettings(temperature=0.2),
+                             tools=tools, input_guardrails=ins, output_type=PlannerChoice)  # fmt: skip

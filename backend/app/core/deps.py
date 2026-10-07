@@ -1,0 +1,91 @@
+"""FastAPI dependencies: current user, project access with roles."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import Depends, Header, Request
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_settings
+from app.core.db import get_db
+from app.core.errors import Forbidden, NotFound, Unauthorized
+from app.core.security import SlidingWindowLimiter, hash_secret, looks_like_api_key, verify_jwt
+from app.models.core import Project, ProjectMember, User
+from app.models.support import ApiKey
+
+ROLE_RANK = {"viewer": 1, "editor": 2, "owner": 3}
+_api_limiter = SlidingWindowLimiter(get_settings().api_rate_limit_per_minute)
+
+
+@dataclass(frozen=True, slots=True)
+class CurrentUser:
+    id: uuid.UUID
+    email: str
+    via: str  # jwt | api_key
+
+
+async def _upsert_user(db: AsyncSession, sub: str, email: str, name: str | None) -> User:
+    user = (await db.execute(select(User).where(User.cognito_sub == sub))).scalar_one_or_none()
+    if user is None:
+        user = User(cognito_sub=sub, email=email, display_name=name)
+        db.add(user)
+        await db.flush()
+    elif user.deleted_at is not None:
+        raise Unauthorized("account deleted")
+    return user
+
+
+async def get_user(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    authorization: Annotated[str | None, Header()] = None,
+    x_api_key: Annotated[str | None, Header()] = None,
+) -> CurrentUser:
+    key = x_api_key or (authorization[7:] if authorization and authorization.lower().startswith("bearer hq_") else None)
+    if key and looks_like_api_key(key):
+        row = (
+            await db.execute(select(ApiKey).where(ApiKey.key_hash == hash_secret(key), ApiKey.revoked_at.is_(None)))
+        ).scalar_one_or_none()
+        if row is None:
+            raise Unauthorized("invalid API key")
+        _api_limiter.check(f"key:{row.id}")  # rate-limit per API key
+        await db.execute(update(ApiKey).where(ApiKey.id == row.id).values(last_used_at=datetime.now(UTC)))
+        return CurrentUser(row.user_id, "", "api_key")
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise Unauthorized("missing credentials")
+    claims = verify_jwt(authorization[7:])
+    user = await _upsert_user(db, claims.sub, claims.email, claims.name)
+    _api_limiter.check(f"user:{user.id}")
+    request.state.user_id = user.id
+    return CurrentUser(user.id, user.email, "jwt")
+
+
+User_ = Annotated[CurrentUser, Depends(get_user)]
+Db = Annotated[AsyncSession, Depends(get_db)]
+
+
+async def get_role(db: AsyncSession, user_id: uuid.UUID, project_id: uuid.UUID) -> str | None:
+    row = (
+        await db.execute(
+            select(ProjectMember.role)
+            .join(Project, Project.id == ProjectMember.project_id)
+            .where(ProjectMember.project_id == project_id, ProjectMember.user_id == user_id,
+                   ProjectMember.accepted_at.is_not(None), Project.deleted_at.is_(None))
+        )
+    ).scalar_one_or_none()  # fmt: skip
+    return row
+
+
+async def require_project(db: AsyncSession, user_id: uuid.UUID, project_id: uuid.UUID, min_role: str = "viewer") -> str:
+    """Non-members get 404 (never confirm the project exists); members lacking the role get 403."""
+    role = await get_role(db, user_id, project_id)
+    if role is None:
+        raise NotFound("project not found")
+    if ROLE_RANK[role] < ROLE_RANK[min_role]:
+        raise Forbidden(f"requires {min_role} role")
+    return role
