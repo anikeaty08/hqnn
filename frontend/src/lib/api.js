@@ -95,11 +95,20 @@ export async function api(path, { method = 'GET', body, query, as, auth = true, 
     payload = JSON.stringify(body);
   }
   let res;
-  try {
-    res = await fetch(`${API_URL}${path}${qs(query)}`, { method, headers, body: payload, signal });
-  } catch (err) {
-    if (err?.name === 'AbortError') throw err;
-    throw new ApiError(0, 'network', 'The API could not be reached. Is the backend running?');
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetch(`${API_URL}${path}${qs(query)}`, { method, headers, body: payload, signal });
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      throw new ApiError(0, 'network', 'The API could not be reached. Is the backend running?');
+    }
+    // Rate limited: wait as long as the server asks and try again (reads are safe to repeat; writes get one retry).
+    if (res.status === 429 && attempt < (method === 'GET' ? 3 : 1) && (await res.clone().json().catch(() => null))?.error?.code === 'rate_limited') {
+      const wait = Math.min(8000, (Number(res.headers.get('retry-after')) || 2 + attempt * 2) * 1000);
+      await new Promise((r) => setTimeout(r, wait));
+      continue;
+    }
+    break;
   }
   if (res.status === 401 && auth) {
     clearSession();

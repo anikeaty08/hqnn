@@ -55,7 +55,7 @@ class Upstream(AppError):
 def install(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(_: Request, exc: AppError) -> JSONResponse:
-        headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else None
+        headers = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else {"Retry-After": "5"} if exc.status == 429 else None
         return JSONResponse(
             {"error": {"code": exc.code, "message": exc.message, "details": exc.details}},
             status_code=exc.status, headers=headers,

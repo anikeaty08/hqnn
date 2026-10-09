@@ -12,25 +12,31 @@ import { Estimate, JobCard, WithProject, canEdit } from '../../../components/app
 
 function Funnel({ stages }) {
   if (!stages?.length) return null;
-  const max = Math.max(...stages.map((s) => s.count ?? s.n ?? 0), 1);
+  const cols = [['generated', 'Generated'], ['valid', 'Valid'], ['passed_hard', 'Passed constraints'], ['scored', 'Scored']];
+  const max = Math.max(...stages.map((r) => r.generated || 0), 1);
   return (
-    <ol className="space-y-3">
-      {stages.map((s, i) => {
-        const n = s.count ?? s.n ?? 0;
-        return (
-          <li key={i}>
-            <div className="flex items-baseline justify-between text-[13.5px]"><span className="capitalize">{String(s.stage ?? s.name ?? `Stage ${i + 1}`).replace(/_/g, ' ')}</span><span className="font-mono text-taupe">{n.toLocaleString()}</span></div>
-            <span className="mt-1.5 block h-2 rounded-full bg-sand"><span className="block h-full rounded-full bg-ink transition-[width] duration-1000" style={{ width: `${(n / max) * 100}%`, opacity: 1 - i * 0.14 }} /></span>
-          </li>
-        );
-      })}
-    </ol>
+    <div className="space-y-5">
+      <div className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-[10.5px] text-taupe">
+        {cols.map(([k, l], i) => <span key={k} className="flex items-center gap-1.5"><span className="h-2 w-4 rounded-full bg-ink" style={{ opacity: 1 - i * 0.22 }} />{l}</span>)}
+      </div>
+      {stages.map((r) => (
+        <div key={r.round} className="grid grid-cols-[3.2rem_1fr_4rem] items-center gap-4">
+          <span className="font-mono text-[11px] text-taupe">R{r.round}</span>
+          <div className="space-y-1">
+            {cols.map(([k], i) => (
+              <span key={k} className="block h-[7px] rounded-full bg-sand"><span className="block h-full rounded-full bg-ink transition-[width] duration-1000" style={{ width: `${((r[k] || 0) / max) * 100}%`, opacity: 1 - i * 0.22 }} /></span>
+            ))}
+          </div>
+          <span className="text-right font-mono text-[11px]">{r.best_score != null ? num(r.best_score) : '—'}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
-function Results({ runId }) {
+function Results({ runId, tick = 0 }) {
   const [passedOnly, setPassedOnly] = useState(false);
-  const res = useApi(`/generation/${runId}`, [runId, passedOnly], { query: { passed_only: passedOnly || undefined, limit: 200 } });
+  const res = useApi(`/generation/${runId}`, [runId, passedOnly, tick], { query: { passed_only: passedOnly || undefined, limit: 200 } });
   const toast = useToast();
   const d = res.data;
   return (
@@ -71,6 +77,7 @@ function Generate({ project }) {
   const [f, setF] = useState({ mode: params.get('mode') || 'seed', cs: params.get('cs') || '', seed_molecule_id: params.get('seed') || '', seed_smiles: '', scaffold_smiles: '', target_id: '', count: 100, rounds: 5, keep: 20, seed: 0 });
   const [runId, setRunId] = useState(null);
   const [jobId, setJobId] = useState(null);
+  const [tick, setTick] = useState(0);
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
   const [start, state] = useAction(
     () => api('/generation', {
@@ -84,7 +91,7 @@ function Generate({ project }) {
         count: Number(f.count), rounds: Number(f.rounds), keep: Number(f.keep), seed: Number(f.seed),
       },
     }),
-    { onSuccess: (r) => { setRunId(r.run_id); setJobId(r.job_id); toast('Generation started'); } },
+    { onSuccess: (r) => { setRunId(r.run_id); setJobId(r.job_id); setTick(0); toast('Generation started'); } },
   );
   useEffect(() => {
     if (!f.cs && presets.data?.length) setF((s) => ({ ...s, cs: presets.data[0].id }));
@@ -124,8 +131,8 @@ function Generate({ project }) {
           </form>
         </Panel>
         <div className="space-y-6">
-          {jobId ? <JobCard jobId={jobId} title="Generation" showResult={false} /> : <Panel caption="Pipeline" title="How a run works"><ol className="space-y-4 text-[14.5px] text-ink/75">{['Generate candidates round by round from your starting point.', 'Validate structures: invalid or disallowed molecules are dropped.', 'Score the survivors and check them against your constraint set.', 'Keep the best and feed them into the next round.'].map((t, i) => <li key={t} className="flex gap-4"><span className="font-mono text-[11px] text-taupe">0{i + 1}</span>{t}</li>)}</ol></Panel>}
-          {runId && <Results runId={runId} />}
+          {jobId ? <JobCard jobId={jobId} title="Generation" showResult={false} onDone={() => setTick((t) => t + 1)} /> : <Panel caption="Pipeline" title="How a run works"><ol className="space-y-4 text-[14.5px] text-ink/75">{['Generate candidates round by round from your starting point.', 'Validate structures: invalid or disallowed molecules are dropped.', 'Score the survivors and check them against your constraint set.', 'Keep the best and feed them into the next round.'].map((t, i) => <li key={t} className="flex gap-4"><span className="font-mono text-[11px] text-taupe">0{i + 1}</span>{t}</li>)}</ol></Panel>}
+          {runId && <Results runId={runId} tick={tick} />}
         </div>
       </div>
     </div>
