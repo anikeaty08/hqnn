@@ -151,6 +151,35 @@ class GraphGA:
         return out
 
 
+class ScaffoldGA(GraphGA):
+    """Graph mutations constrained to retain a required molecular substructure.
+
+    Mutations that alter or remove the core are discarded. This deliberately uses the same
+    mutation operators as seed generation, so the rest of the candidate validation/scoring loop
+    remains identical and the returned molecules can be audited against the requested core.
+    """
+
+    def __init__(self, scaffold_smiles: str, max_attempts_per_candidate: int = 40):
+        scaffold = Chem.MolFromSmiles(scaffold_smiles)
+        if scaffold is None:
+            raise ValueError("invalid scaffold SMILES")
+        self.scaffold = scaffold
+        self.max_attempts_per_candidate = max_attempts_per_candidate
+
+    def generate(self, parents: list[str], n: int, rng: random.Random) -> list[str]:
+        out: list[str] = []
+        if not parents:
+            return out
+        attempts = 0
+        while len(out) < n and attempts < n * self.max_attempts_per_candidate:
+            attempts += 1
+            candidate = mutate(rng.choice(parents), rng)
+            mol = Chem.MolFromSmiles(candidate) if candidate else None
+            if mol is not None and mol.HasSubstructMatch(self.scaffold):
+                out.append(Chem.MolToSmiles(mol))
+        return out
+
+
 def scratch_population(library: list[str], size: int, rng: random.Random) -> list[str]:
     """From-scratch mode starts from fragment recombinations of a seed library (drug-like space)."""
     pop: list[str] = []

@@ -180,6 +180,11 @@ async def test_comments_are_threaded_member_only_and_author_editable(client):
     assert (await client.get(f"/projects/{pid}/comments", params={"entity_type": "molecule", "entity_id": eid}, headers=E)).status_code == 404
     assert (await client.post(f"/projects/{pid}/comments", json={"entity_type": "banana", "entity_id": eid, "body": "x"}, headers=A)).status_code == 422
     assert (await client.post(f"/projects/{pid}/comments", json={"entity_type": "molecule", "entity_id": eid, "body": "x", "parent_id": str(uuid.uuid4())}, headers=A)).status_code == 404
+    edited = await client.patch(f"/projects/{pid}/comments/{root['id']}", json={"body": "reviewed"}, headers=A)
+    assert edited.status_code == 200 and edited.json()["body"] == "reviewed"
+    assert (await client.patch(f"/projects/{pid}/comments/{root['id']}", json={"body": "unauthorised"}, headers=B)).status_code == 403
+    assert (await client.delete(f"/projects/{pid}/comments/{root['id']}", headers=A)).status_code == 204
+    assert len((await client.get(f"/projects/{pid}/comments", params={"entity_type": "molecule", "entity_id": eid}, headers=A)).json()) == 1
 
 
 async def test_trash_soft_delete_restore_window_and_purge(client):

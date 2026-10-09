@@ -60,6 +60,7 @@ class RealExecutor:
                 seed_smiles = args.get("seed_smiles")
                 req = GenerationRequest(run.project_id, uuid.UUID(args["constraint_set_id"]), args.get("mode", "seed"),
                                         uuid.UUID(args["seed_molecule_id"]) if args.get("seed_molecule_id") else None, seed_smiles,
+                                        args.get("scaffold_smiles"),
                                         target_id=uuid.UUID(args["target_id"]) if args.get("target_id") else None,
                                         count=int(args.get("count", 100)), rounds=int(args.get("rounds", 5)))  # fmt: skip
                 _, job = await GenerationService(db).start(run.user_id, req, idempotency_key=f"agent-step:{step.id}")

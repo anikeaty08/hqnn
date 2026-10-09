@@ -7,6 +7,7 @@ dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.30",
   "pydantic>=2.8",
+  "email-validator>=2.0",
   "pydantic-settings>=2.4",
   "sqlalchemy[asyncio]>=2.0.32",
   "alembic>=1.13",
@@ -23,6 +24,9 @@ dependencies = [
 
 [project.optional-dependencies]
 chem = ["rdkit>=2024.3", "meeko>=0.5", "vina>=1.2.5", "aizynthfinder>=4.3"]
+# Phase 1 needs molecular standardisation and descriptors, but not the later-stage
+# retrosynthesis stack. Keeping this separate avoids AIZynthFinder's older RDKit pin.
+phase1 = ["rdkit>=2024.3", "jupyterlab>=4.2", "matplotlib>=3.9"]
 ml = [
   "torch>=2.3", "pennylane>=0.38", "scikit-learn>=1.5", "xgboost>=2.1",
   "chemprop>=2.0", "mlflow>=2.15", "pandas>=2.2", "amazon-braket-pennylane-plugin>=1.28",

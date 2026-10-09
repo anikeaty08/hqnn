@@ -1,13 +1,34 @@
-# AWS Batch (Spot) image for the `heavy` queue: HQNN training, docking, Blender renders.
-FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
-ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
-RUN apt-get update && apt-get install -y --no-install-recommends python3.12 python3.12-venv python3-pip ffmpeg libgl1 libxi6 libxrender1 libsm6 libxkbcommon0 \
-    && rm -rf /var/lib/apt/lists/*
+# Reproducible local/AWS Batch image for the Phase-1 research core.
+FROM python:3.12-slim-bookworm
+
+ARG VCS_REF=unknown
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    MPLCONFIGDIR=/tmp/matplotlib \
+    HQNN_CODE_COMMIT=${VCS_REF}
+
+LABEL org.opencontainers.image.title="HQNN Phase 1 research core" \
+      org.opencontainers.image.revision=${VCS_REF}
+
 WORKDIR /srv
+
+# Runtime libraries required by RDKit in the Phase-1 chemistry and ML extras.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg libgl1 libgomp1 libxext6 libxi6 libxrender1 libsm6 libxkbcommon0 \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY pyproject.toml ./
 COPY app ./app
-RUN python3.12 -m venv /opt/venv && /opt/venv/bin/pip install ".[chem,ml,ai,render]"
-ENV PATH=/opt/venv/bin:$PATH
-RUN useradd --uid 10001 --no-create-home app && chown -R app /srv
+COPY notebooks ./notebooks
+COPY tests ./tests
+RUN pip install ".[phase1,ml,dev]"
+
+RUN useradd --uid 10001 --create-home app \
+    && mkdir -p /srv/data /srv/results /srv/models /srv/checkpoints \
+    && chown -R app:app /srv
 USER app
+
+# Compose overrides this for the Phase-1 CLI and notebook services. AWS Batch uses the worker.
 CMD ["python", "-m", "app.worker", "--queue", "heavy"]
