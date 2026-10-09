@@ -153,6 +153,11 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     conn.offer({"type": "error", "code": exc.code, "message": exc.message})
                 except ValueError as exc:
                     conn.offer({"type": "error", "code": "bad_frame", "message": str(exc)})
+                except WebSocketDisconnect:
+                    raise
+                except Exception:  # one failing handler must not drop the socket that carries every other event
+                    log.exception("websocket handler failed for %s", raw.get("type") if isinstance(raw, dict) else "?")
+                    conn.offer({"type": "error", "code": "internal", "message": "something went wrong handling that request"})
         finally:
             pinger.cancel()
     except WebSocketDisconnect:

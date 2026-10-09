@@ -20,7 +20,7 @@ export function PageHeader({ eyebrow, title, description, actions }) {
     return () => ctx.revert();
   }, [title]);
   return (
-    <header ref={ref} className="flex flex-col gap-6 border-b border-ink/10 pb-8 lg:flex-row lg:items-end lg:justify-between">
+    <header ref={ref} className="flex flex-col gap-6 pb-2 lg:flex-row lg:items-end lg:justify-between">
       <div className="min-w-0">
         {eyebrow && <p data-ph-in className="caption flex items-center gap-3 text-[11px] text-taupe"><span className="h-px w-6 bg-stone" />{eyebrow}</p>}
         <h1 className="mt-4 font-serif text-[clamp(2.1rem,3.6vw,3.4rem)] leading-[1.02] tracking-[-0.02em]" aria-label={title}>
@@ -42,11 +42,11 @@ export function Panel({ title, caption, actions, children, className = '', bodyC
   return (
     <section
       data-panel
-      className={cx('rounded-2xl border', dark ? 'border-paper/10 bg-ink text-paper' : 'border-ink/10 bg-card', className)}
+      className={cx('rounded-[22px]', dark ? 'bg-ink text-paper shadow-[0_40px_80px_-50px_rgba(10,16,22,0.7)]' : 'border border-ink/[0.07] bg-card shadow-[0_1px_0_rgba(10,16,22,0.03),0_36px_70px_-52px_rgba(10,16,22,0.28)]', className)}
       {...rest}
     >
       {(title || actions || caption) && (
-        <div className={cx('flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 sm:px-6', dark ? 'border-paper/10' : 'border-ink/10')}>
+        <div className={cx('flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4 sm:px-7', dark ? 'border-paper/10' : 'border-ink/[0.07]')}>
           <div className="min-w-0">
             {caption && <p className={cx('caption text-[10px]', dark ? 'text-paper/45' : 'text-taupe')}>{caption}</p>}
             {title && <h2 className="mt-0.5 font-serif text-[1.35rem] leading-tight">{title}</h2>}
@@ -54,7 +54,7 @@ export function Panel({ title, caption, actions, children, className = '', bodyC
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
       )}
-      <div className={cx('p-5 sm:p-6', bodyClass)}>{children}</div>
+      <div className={cx('p-5 sm:p-7', bodyClass)}>{children}</div>
     </section>
   );
 }

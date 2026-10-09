@@ -71,7 +71,7 @@ def create_app() -> FastAPI:
     s = get_settings()
     app = FastAPI(title="Quantum drug discovery platform", version="0.1.0", lifespan=lifespan, docs_url=None if s.app_env == "production" else "/docs",
                   redoc_url=None, openapi_url=None if s.app_env == "production" else "/openapi.json")  # fmt: skip
-    app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"] if s.app_env == "local" else [], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
+    app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins or (["http://localhost:3000", "http://127.0.0.1:3000"] if s.app_env == "local" else []), allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):

@@ -130,6 +130,24 @@ def check_output(answer: str, tool_results: list[str], trusted_context: list[str
     return OutputVerdict(len(bad) <= allowed, bad)
 
 
+_PLAN_START = re.compile(
+    r"^\s*(?:ok(?:ay)?[,. ]+|now[,. ]+|sure[,. ]+)?(?:i(?:'ll| will| need to| should| am going to|'m going to| can| must)\b|let me\b|first,? i\b|to answer\b|i'd (?:like|need) to\b"
+    r"|(?:looking|searching|checking|fetching|retrieving|getting|running|calling|pulling|querying|predicting|analy[sz]ing|gathering|working)\b)",
+    re.I,
+)
+
+
+def looks_like_plan(text: str) -> bool:
+    """A reply that only announces the next step ("I'll look up aspirin...") is not an answer. A short
+    reply that begins with an intention and states no finding is treated as a plan."""
+    t = " ".join(text.split())
+    return bool(_PLAN_START.match(t)) and len(t) < 260 and not re.search(r"\d", t)
+
+
+PLAN_RETRY = (
+    "Your previous reply only described what you were about to do. Do it now: call the tools you need, then give the final answer "
+    "with the actual findings. Do not write any text before the tool calls."
+)
 STRICT_RETRY = (
     "Your previous answer contained numbers that did not come from a tool result. Answer again, using ONLY numbers returned by tools in this conversation; "
     "if a number is not available, say you don't have it instead of estimating."

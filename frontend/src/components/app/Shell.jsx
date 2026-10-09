@@ -7,7 +7,7 @@ import gsap from 'gsap';
 import { api, clearSession, getSession, onSession } from '../../lib/api';
 import { realtime } from '../../lib/realtime';
 import { ago } from '../../lib/format';
-import { Wordmark } from '../Logo';
+import { MoleculeGlyph } from '../Logo';
 import { Icon } from './icons';
 import { ToastProvider, Spinner, cx, useToast } from './kit';
 import { WorkspaceProvider, useWorkspace } from './workspace';
@@ -57,48 +57,46 @@ const isActive = (pathname, item) => (item.exact ? pathname === item.href : path
 
 function Sidebar({ open, onClose }) {
   const pathname = usePathname();
-  const nav = useRef(null);
-  const marker = useRef(null);
+  const rail = useRef(null);
+  const [hover, setHover] = useState(false);
+  const expanded = hover || open;
 
   useLayoutEffect(() => {
-    const el = nav.current?.querySelector('[data-active="true"]');
-    if (!el || !marker.current) {
-      if (marker.current) gsap.to(marker.current, { opacity: 0, duration: 0.2 });
-      return;
-    }
-    gsap.to(marker.current, { y: el.offsetTop, height: el.offsetHeight, opacity: 1, duration: 0.65, ease: 'expo.out' });
-  }, [pathname]);
+    if (!rail.current || window.matchMedia('(max-width: 1023px)').matches) return;
+    gsap.to(rail.current, { width: expanded ? 244 : 76, duration: 0.55, ease: 'expo.out' });
+    gsap.to(rail.current.querySelectorAll('[data-rail-label]'), { opacity: expanded ? 1 : 0, x: expanded ? 0 : -8, duration: 0.35, ease: 'power2.out', stagger: expanded ? 0.008 : 0, delay: expanded ? 0.1 : 0 });
+  }, [expanded]);
 
   useLayoutEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     const ctx = gsap.context(() => {
-      gsap.from('[data-nav-item]', { x: -18, opacity: 0, duration: 0.8, ease: 'expo.out', stagger: 0.025, delay: 0.1 });
-    }, nav);
+      gsap.from('[data-nav-item]', { x: -14, opacity: 0, duration: 0.8, ease: 'expo.out', stagger: 0.02, delay: 0.1 });
+    }, rail);
     return () => ctx.revert();
   }, []);
 
   return (
     <>
-      <div className={cx('fixed inset-0 z-[80] bg-ink/40 transition-opacity lg:hidden', open ? 'opacity-100' : 'pointer-events-none opacity-0')} onClick={onClose} />
+      <div className={cx('fixed inset-0 z-[80] bg-ink/30 transition-opacity lg:hidden', open ? 'opacity-100' : 'pointer-events-none opacity-0')} onClick={onClose} />
       <aside
+        ref={rail}
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => setHover(false)}
         className={cx(
-          'fixed inset-y-0 left-0 z-[90] flex w-[256px] flex-col bg-ink text-paper transition-transform duration-500 ease-snap lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-[90] flex w-[244px] flex-col overflow-hidden border-r border-ink/[0.07] bg-card/95 backdrop-blur transition-transform duration-500 ease-snap lg:w-[76px] lg:translate-x-0',
           open ? 'translate-x-0' : '-translate-x-full',
         )}
       >
-        <div className="flex items-center justify-between px-6 pb-6 pt-7">
-          <Link href="/" className="flex items-center gap-2.5" aria-label="EntangleBio home">
-            <Wordmark tone="light" />
+        <div className="flex h-16 shrink-0 items-center px-[22px]">
+          <Link href="/" aria-label="EntangleBio home" className="flex items-center gap-3 whitespace-nowrap">
+            <MoleculeGlyph className="h-[30px] w-[36px] shrink-0" />
+            <span data-rail-label className="font-serif text-[1.3rem] leading-none tracking-[-0.02em]">EntangleBio</span>
           </Link>
-          <button type="button" onClick={onClose} className="text-paper/60 hover:text-paper lg:hidden" aria-label="Close navigation">
-            <Icon name="close" />
-          </button>
         </div>
-        <nav ref={nav} className="relative flex-1 overflow-y-auto px-3 pb-6" aria-label="Workspace">
-          <span ref={marker} aria-hidden="true" className="absolute left-3 right-3 top-0 rounded-lg bg-paper/[0.08] opacity-0" />
-          {NAV.map((g) => (
-            <div key={g.group} className="mb-5">
-              <p data-nav-item className="caption mb-2 px-3 text-[9.5px] text-paper/35">{g.group}</p>
+        <nav className="flex-1 overflow-y-auto overflow-x-hidden px-3 pb-4 pt-2" aria-label="Workspace">
+          {NAV.map((g, gi) => (
+            <div key={g.group} className={gi ? 'mt-5' : ''}>
+              <p data-nav-item className="mb-1.5 px-3 text-[9.5px] font-medium uppercase tracking-[0.12em] text-taupe/80"><span data-rail-label>{g.group}</span></p>
               <ul className="space-y-0.5">
                 {g.items.map((item) => {
                   const on = isActive(pathname, item);
@@ -106,13 +104,13 @@ function Sidebar({ open, onClose }) {
                     <li key={item.href} data-nav-item>
                       <Link
                         href={item.href}
-                        data-active={on}
                         onClick={onClose}
-                        className={cx('group relative flex items-center gap-3 rounded-lg px-3 py-2 text-[14px] transition-colors', on ? 'text-paper' : 'text-paper/55 hover:text-paper')}
+                        title={item.label}
+                        aria-current={on ? 'page' : undefined}
+                        className={cx('group relative flex h-10 items-center gap-3.5 rounded-xl px-[14px] text-[14px] transition-colors duration-300', on ? 'bg-ink text-paper' : 'text-ink/60 hover:bg-sand/70 hover:text-ink')}
                       >
-                        <Icon name={item.icon} className="h-[17px] w-[17px] shrink-0 transition-transform duration-500 ease-snap group-hover:scale-110" />
-                        <span>{item.label}</span>
-                        {on && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-paper" />}
+                        <Icon name={item.icon} className="h-[18px] w-[18px] shrink-0 transition-transform duration-500 ease-snap group-hover:scale-110" />
+                        <span data-rail-label className="whitespace-nowrap">{item.label}</span>
                       </Link>
                     </li>
                   );
@@ -132,11 +130,9 @@ function RealtimeBadge() {
   useEffect(() => realtime?.onStatus(setStatus), []);
   const label = { open: 'Live updates on', connecting: 'Connecting…', closed: 'Reconnecting…', unauthorized: 'Live updates paused', idle: 'Live updates off' }[status];
   return (
-    <div className="border-t border-paper/10 px-6 py-4">
-      <p className="flex items-center gap-2 font-mono text-[10.5px] text-paper/45">
-        <span className={cx('h-1.5 w-1.5 rounded-full', status === 'open' ? 'bg-paper' : 'bg-paper/30', status === 'connecting' && 'animate-pulse')} />
-        {label}
-      </p>
+    <div className="flex h-12 shrink-0 items-center gap-3 border-t border-ink/[0.07] px-[26px]" title={label}>
+      <span className={cx('h-2 w-2 shrink-0 rounded-full', status === 'open' ? 'bg-ink' : 'bg-stone', status === 'connecting' && 'animate-pulse')} />
+      <span data-rail-label className="whitespace-nowrap font-mono text-[10.5px] text-taupe">{label}</span>
     </div>
   );
 }
@@ -248,15 +244,119 @@ function UserMenu() {
   );
 }
 
-function Topbar({ onMenu }) {
+const ACTIONS = [
+  { label: 'Predict a molecule', href: '/app/predict', icon: 'predict', hint: 'Paste SMILES or search a drug' },
+  { label: 'Create a project', href: '/app/projects', icon: 'plus', hint: 'Start a new workspace' },
+  { label: 'Upload a library to screen', href: '/app/screening', icon: 'screening', hint: 'CSV, TSV, SDF or SMI' },
+  { label: 'Ask the AI a question', href: '/app/ask', icon: 'ask', hint: 'Streamed, cited answers' },
+  { label: 'Propose a discovery plan', href: '/app/discovery', icon: 'discovery', hint: 'Goal in, plan out' },
+  { label: 'Create an API key', href: '/app/settings', icon: 'key', hint: 'Scripted access' },
+];
+
+function CommandPalette({ open, onClose }) {
+  const router = useRouter();
+  const { projects, setProjectId } = useWorkspace();
+  const [q, setQ] = useState('');
+  const [i, setI] = useState(0);
+  const box = useRef(null);
+  const input = useRef(null);
+
+  const all = [
+    ...ACTIONS.map((a) => ({ ...a, group: 'Quick actions' })),
+    ...NAV.flatMap((g) => g.items.map((n) => ({ label: n.label, href: n.href, icon: n.icon, group: 'Go to', hint: g.group }))),
+    ...(projects || []).map((p) => ({ label: p.name, href: `/app/projects/${p.id}`, icon: 'project', group: 'Projects', hint: p.role, project: p.id })),
+  ];
+  const needle = q.trim().toLowerCase();
+  const rows = needle ? all.filter((r) => `${r.label} ${r.hint || ''}`.toLowerCase().includes(needle)) : all;
+
+  useEffect(() => {
+    if (!open) return;
+    setQ('');
+    setI(0);
+    setTimeout(() => input.current?.focus(), 30);
+    gsap.fromTo('[data-cmd-bg]', { opacity: 0 }, { opacity: 1, duration: 0.25 });
+    gsap.fromTo(box.current, { y: -18, scale: 0.98, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.5, ease: 'expo.out' });
+  }, [open]);
+
+  useEffect(() => setI(0), [q]);
+  useEffect(() => {
+    box.current?.querySelector(`[data-cmd-row="${i}"]`)?.scrollIntoView({ block: 'nearest' });
+  }, [i]);
+
+  if (!open) return null;
+  const run = (r) => {
+    if (!r) return;
+    if (r.project) setProjectId(r.project);
+    onClose();
+    router.push(r.href);
+  };
+  let lastGroup = '';
   return (
-    <div className="sticky top-0 z-40 border-b border-ink/10 bg-paper/85 backdrop-blur-md">
+    <div className="fixed inset-0 z-[300] flex items-start justify-center px-4 pt-[14vh]" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div data-cmd-bg className="absolute inset-0 bg-ink/35 backdrop-blur-[3px]" onClick={onClose} />
+      <div ref={box} className="relative w-full max-w-[620px] overflow-hidden rounded-2xl border border-ink/10 bg-card shadow-[0_50px_100px_-30px_rgba(10,16,22,0.55)]">
+        <div className="flex items-center gap-3 border-b border-ink/10 px-5">
+          <Icon name="search" className="h-[18px] w-[18px] text-taupe" />
+          <input
+            ref={input}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') onClose();
+              else if (e.key === 'ArrowDown') { e.preventDefault(); setI((x) => Math.min(rows.length - 1, x + 1)); }
+              else if (e.key === 'ArrowUp') { e.preventDefault(); setI((x) => Math.max(0, x - 1)); }
+              else if (e.key === 'Enter') { e.preventDefault(); run(rows[i]); }
+            }}
+            placeholder="Search pages, projects and actions…"
+            className="h-14 flex-1 bg-transparent text-[16px] outline-none placeholder:text-stone"
+            aria-label="Search"
+          />
+          <kbd className="rounded-md border border-ink/15 px-1.5 py-0.5 font-mono text-[10px] text-taupe">esc</kbd>
+        </div>
+        <ul className="max-h-[52vh] overflow-y-auto p-2" role="listbox">
+          {rows.length === 0 && <li className="px-4 py-10 text-center text-[14px] text-taupe">Nothing matches this search.</li>}
+          {rows.map((r, n) => {
+            const head = r.group !== lastGroup ? r.group : null;
+            lastGroup = r.group;
+            return (
+              <li key={`${r.group}-${r.href}-${n}`} role="option" aria-selected={n === i}>
+                {head && <p className="px-3 pb-1 pt-3 text-[9.5px] font-medium uppercase tracking-[0.12em] text-taupe">{head}</p>}
+                <button type="button" data-cmd-row={n} onMouseMove={() => setI(n)} onClick={() => run(r)} className={cx('flex w-full items-center gap-3.5 rounded-xl px-3 py-2.5 text-left transition-colors', n === i ? 'bg-ink text-paper' : 'text-ink')}>
+                  <Icon name={r.icon} className="h-[17px] w-[17px] shrink-0" />
+                  <span className="flex-1 truncate text-[14.5px]">{r.label}</span>
+                  {r.hint && <span className={cx('truncate text-[12px]', n === i ? 'text-paper/60' : 'text-taupe')}>{r.hint}</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function Topbar({ onMenu, onSearch }) {
+  const pathname = usePathname();
+  const current = NAV.flatMap((g) => g.items.map((n) => ({ ...n, group: g.group }))).find((n) => isActive(pathname, n));
+  return (
+    <div className="sticky top-0 z-40 bg-paper/80 backdrop-blur-xl">
       <div className="flex h-16 items-center gap-3 px-4 sm:px-8">
-        <button type="button" onClick={onMenu} className="flex h-9 w-9 items-center justify-center rounded-lg border border-ink/15 bg-card lg:hidden" aria-label="Open navigation">
+        <button type="button" onClick={onMenu} className="flex h-10 w-10 items-center justify-center rounded-xl border border-ink/10 bg-card lg:hidden" aria-label="Open navigation">
           <Icon name="menu" />
         </button>
-        <ProjectSwitcher />
-        <div className="ml-auto flex items-center gap-2 sm:gap-3">
+        <p className="hidden items-center gap-2 text-[13px] text-taupe xl:flex">
+          <span>{current?.group || 'Workspace'}</span>
+          <span className="text-stone">/</span>
+          <span className="font-medium text-ink">{current?.label || 'Overview'}</span>
+        </p>
+        <button type="button" onClick={onSearch} className="group mx-auto hidden h-10 w-full max-w-[420px] items-center gap-3 rounded-xl border border-ink/10 bg-card/80 px-4 text-left text-[13.5px] text-taupe transition-[border-color,box-shadow] duration-300 hover:border-ink/30 hover:shadow-[0_10px_30px_-18px_rgba(10,16,22,0.4)] sm:flex" aria-label="Open command palette">
+          <Icon name="search" className="h-4 w-4" />
+          <span className="flex-1">Search or jump to…</span>
+          <kbd className="rounded-md border border-ink/15 px-1.5 py-0.5 font-mono text-[10px]">Ctrl K</kbd>
+        </button>
+        <div className="ml-auto flex items-center gap-2 sm:ml-0 sm:gap-3">
+          <button type="button" onClick={onSearch} className="flex h-10 w-10 items-center justify-center rounded-xl border border-ink/10 bg-card sm:hidden" aria-label="Search"><Icon name="search" /></button>
+          <ProjectSwitcher />
           <Notifications />
           <UserMenu />
         </div>
@@ -280,6 +380,18 @@ export default function Shell({ children }) {
   const pathname = usePathname();
   const [ready, setReady] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [cmd, setCmd] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmd((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     if (!getSession()) {
@@ -304,11 +416,13 @@ export default function Shell({ children }) {
   return (
     <ToastProvider>
       <WorkspaceProvider>
-        <div className="min-h-screen bg-paper">
+        <div className="relative min-h-screen bg-paper">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(900px_300px_at_70%_-40px,rgba(10,16,22,0.06),transparent),linear-gradient(rgba(10,16,22,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(10,16,22,0.035)_1px,transparent_1px)] bg-[length:auto,56px_56px,56px_56px] [mask-image:linear-gradient(to_bottom,black,transparent)] lg:left-[76px]" />
           <Sidebar open={menu} onClose={() => setMenu(false)} />
-          <div className="lg:pl-[256px]">
-            <Topbar onMenu={() => setMenu(true)} />
-            <main className="mx-auto w-full max-w-[1320px] px-4 pb-24 pt-8 sm:px-8 lg:pt-10">
+          <CommandPalette open={cmd} onClose={() => setCmd(false)} />
+          <div className="relative lg:pl-[76px]">
+            <Topbar onMenu={() => setMenu(true)} onSearch={() => setCmd(true)} />
+            <main className="mx-auto w-full max-w-[1280px] px-4 pb-24 pt-6 sm:px-8 lg:pt-8">
               <Transition>{children}</Transition>
             </main>
           </div>
