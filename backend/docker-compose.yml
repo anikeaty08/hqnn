@@ -1,5 +1,17 @@
-# Local development: Postgres 16 + pgvector, Redis (local only), MLflow, API and a cpu worker.
-# `docker compose up` then `docker compose exec api alembic upgrade head`.
+# Local development plus a fully containerised Phase-1 research workflow.
+# Platform: `docker compose up`; Phase 1: see README.md.
+x-phase1-build: &phase1-build
+  context: .
+  dockerfile: Dockerfile.heavy
+  args:
+    VCS_REF: ${HQNN_CODE_COMMIT:-local}
+
+x-phase1-volumes: &phase1-volumes
+  - ./data:/srv/data
+  - ./results:/srv/results
+  - ./models:/srv/models
+  - ./checkpoints:/srv/checkpoints
+
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -15,18 +27,63 @@ services:
     command: mlflow server --host 0.0.0.0 --backend-store-uri sqlite:///mlflow/mlflow.db --default-artifact-root /mlflow/artifacts
     ports: ["5000:5000"]
     volumes: ["mlflow:/mlflow"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
   api:
     build: .
     env_file: .env
-    environment: { DATABASE_URL: "postgresql+asyncpg://hqnn:hqnn@db:5432/hqnn" }
-    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: "postgresql+asyncpg://hqnn:hqnn@db:5432/hqnn"
+      MLFLOW_TRACKING_URI: "http://mlflow:5000"
+      REDIS_URL: "redis://redis:6379/0"
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
     ports: ["8000:8000"]
     volumes: ["./.data:/srv/.data"]
   worker:
     build: .
     command: ["python", "-m", "app.worker", "--queue", "cpu"]
     env_file: .env
-    environment: { DATABASE_URL: "postgresql+asyncpg://hqnn:hqnn@db:5432/hqnn" }
-    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: "postgresql+asyncpg://hqnn:hqnn@db:5432/hqnn"
+      MLFLOW_TRACKING_URI: "http://mlflow:5000"
+      REDIS_URL: "redis://redis:6379/0"
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
     volumes: ["./.data:/srv/.data"]
+
+  # One-shot Phase-1 commands. Example:
+  #   docker compose run --rm phase1 build --data /srv/data --jobs 4
+  phase1:
+    profiles: ["phase1"]
+    image: hqnn-phase1:local
+    build: *phase1-build
+    entrypoint: ["python", "-m", "app.ml.cli"]
+    command: ["datasets"]
+    environment:
+      MLFLOW_TRACKING_URI: "http://mlflow:5000"
+    volumes: *phase1-volumes
+
+  phase1-tests:
+    profiles: ["test"]
+    image: hqnn-phase1:local
+    build: *phase1-build
+    entrypoint: ["python", "-m", "pytest"]
+    command: ["-q", "tests/test_ml_tasks_metrics.py", "tests/test_ml_splits.py", "tests/test_ml_curation_features.py", "tests/test_ml_datasets_pipeline.py", "tests/test_ml_model.py", "tests/test_ml_train.py", "tests/test_ml_benchmark.py", "tests/test_ml_registry_inference.py"]
+
+  phase1-notebook:
+    profiles: ["notebook"]
+    image: hqnn-phase1:local
+    build: *phase1-build
+    entrypoint: ["jupyter", "lab"]
+    command: ["--ip=0.0.0.0", "--port=8888", "--no-browser", "--ServerApp.token=", "--ServerApp.password="]
+    environment:
+      MLFLOW_TRACKING_URI: "http://mlflow:5000"
+    ports: ["127.0.0.1:8888:8888"]
+    volumes: *phase1-volumes
 volumes: { pgdata: {}, mlflow: {} }

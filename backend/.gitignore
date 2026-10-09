@@ -11,5 +11,5 @@ mlruns/
 data/prepared/
 data/cache/
 results/
-models/
+/models/
 notebooks/.ipynb_checkpoints/

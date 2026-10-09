@@ -76,13 +76,20 @@ def screen(goal: str, p: dict) -> list[PlanStep]:
 
 
 def optimise(goal: str, p: dict) -> list[PlanStep]:
-    """Generate analogues of a seed under a constraint set, shortlist, optionally dock the best."""
+    """Generate seed analogues or scaffold-constrained analogues and shortlist them."""
     _need(p, "constraint_set_id")
-    if not (p.get("seed_smiles") or p.get("seed_molecule_id")):
-        raise PlanError("optimising needs a seed molecule")
-    gen = {k: p[k] for k in ("seed_smiles", "seed_molecule_id", "constraint_set_id", "target_id") if p.get(k)}
-    gen.update({"count": int(p.get("count", 100)), "rounds": int(p.get("rounds", 5)), "mode": "seed"})
-    steps = [PlanStep("start_generation", gen, "Generate analogues of the seed under your constraints"),
+    if p.get("scaffold_smiles"):
+        gen = {k: p[k] for k in ("scaffold_smiles", "constraint_set_id", "target_id") if p.get(k)}
+        gen["mode"] = "scaffold"
+        summary = "Generate analogues while preserving the requested scaffold"
+    else:
+        if not (p.get("seed_smiles") or p.get("seed_molecule_id")):
+            raise PlanError("optimising needs a seed molecule or scaffold_smiles")
+        gen = {k: p[k] for k in ("seed_smiles", "seed_molecule_id", "constraint_set_id", "target_id") if p.get(k)}
+        gen["mode"] = "seed"
+        summary = "Generate analogues of the seed under your constraints"
+    gen.update({"count": int(p.get("count", 100)), "rounds": int(p.get("rounds", 5))})
+    steps = [PlanStep("start_generation", gen, summary),
              PlanStep("filter_results", {"constraint_set_id": p["constraint_set_id"], "source": "generation"}, "Keep candidates that pass every hard rule"),
              PlanStep("save_to_project", {"top_k": int(p.get("top_k", 10)), "stage": "shortlisted"}, "Shortlist the best candidates")]  # fmt: skip
     if p.get("pdb_id") or p.get("target_id"):

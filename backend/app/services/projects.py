@@ -222,25 +222,27 @@ class ProjectService:
         q = select(Comment).where(Comment.project_id == project_id, Comment.entity_type == entity_type, Comment.entity_id == entity_id, Comment.deleted_at.is_(None)).order_by(Comment.created_at)
         return list((await self.db.execute(q)).scalars())
 
-    async def edit_comment(self, user_id: uuid.UUID, comment_id: uuid.UUID, body: str) -> Comment:
-        c = await self._comment(user_id, comment_id)
+    async def edit_comment(self, user_id: uuid.UUID, project_id: uuid.UUID, comment_id: uuid.UUID, body: str) -> Comment:
+        c = await self._comment(user_id, project_id, comment_id)
         if c.author_id != user_id:
             raise Forbidden("only the author can edit a comment")
+        if not body.strip():
+            raise Invalid("empty comment")
         await audit.record(self.db, user_id, "comment", c.id, "update", before={"body": c.body}, after={"body": body})
         c.body, c.edited_at = body.strip(), utcnow()
         return c
 
-    async def delete_comment(self, user_id: uuid.UUID, comment_id: uuid.UUID) -> None:
-        c = await self._comment(user_id, comment_id)
+    async def delete_comment(self, user_id: uuid.UUID, project_id: uuid.UUID, comment_id: uuid.UUID) -> None:
+        c = await self._comment(user_id, project_id, comment_id)
         role = await get_role(self.db, user_id, c.project_id)
         if c.author_id != user_id and ROLE_RANK.get(role or "", 0) < ROLE_RANK["owner"]:
             raise Forbidden("only the author or the owner can delete a comment")
         c.deleted_at = utcnow()
         await audit.record(self.db, user_id, "comment", c.id, "delete")
 
-    async def _comment(self, user_id, comment_id) -> Comment:
+    async def _comment(self, user_id, project_id, comment_id) -> Comment:
         c = (await self.db.execute(select(Comment).where(Comment.id == comment_id, Comment.deleted_at.is_(None)))).scalar_one_or_none()
-        if c is None or await get_role(self.db, user_id, c.project_id) is None:
+        if c is None or c.project_id != project_id or await get_role(self.db, user_id, c.project_id) is None:
             raise NotFound("comment not found")
         return c
 

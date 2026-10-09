@@ -13,6 +13,7 @@ from app.chem import constraints as cons
 from app.chem import descriptors, similarity
 from app.core.db import session_scope
 from app.generation.loop import LoopSettings, run_loop
+from app.generation.generator import ScaffoldGA
 from app.jobs.runner import JobCancelled, JobContext, handles
 from app.models.core import Molecule, MoleculeLineage
 from app.models.jobs import GenerationCandidate, GenerationRun
@@ -62,6 +63,7 @@ async def run(ctx: JobContext) -> dict:
         if gr.seed_molecule_id:
             seed_smiles = [(await db.execute(select(Molecule.canonical_smiles).where(Molecule.id == gr.seed_molecule_id))).scalar_one()]
         run_id, settings = gr.id, dict(gr.settings or {})
+        mode = gr.start_mode
         known = set((await db.execute(select(Molecule.inchikey))).scalars())
 
     def on_round(rec: dict) -> None:
@@ -73,7 +75,7 @@ async def run(ctx: JobContext) -> dict:
 
     result = await asyncio.to_thread(
         run_loop, rules, make_scorer(), LoopSettings(settings.get("count", 100), settings.get("rounds", 5), settings.get("keep", 20), settings.get("seed", 0)),
-        seed_smiles, library_smiles(), None, known | {k for k in ()}, on_round, cancel,
+        seed_smiles, library_smiles(), ScaffoldGA(settings["scaffold_smiles"]) if mode == "scaffold" else None, known, on_round, cancel,
     )  # fmt: skip
     from app.generation.loop import Candidate  # noqa: F401
 

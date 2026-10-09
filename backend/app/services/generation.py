@@ -20,6 +20,7 @@ from app.services import audit
 from app.services.constraints import ConstraintService
 from app.services.jobs import JobService
 from app.services.molecules import MoleculeService
+from rdkit import Chem
 
 MODES = ("scratch", "seed", "scaffold")
 
@@ -47,8 +48,6 @@ class GenerationService:
         await require_project(self.db, user_id, req.project_id, "editor")
         if req.mode not in MODES:
             raise Invalid(f"mode must be one of {MODES}")
-        if req.mode == "scaffold":
-            raise Invalid("scaffold-constrained generation ships after scratch and seed generation are solid")
         if not (1 <= req.count <= 2000 and 1 <= req.rounds <= 30 and 1 <= req.keep <= 200):
             raise Invalid("count must be 1–2000, rounds 1–30, keep 1–200")
         cset = await ConstraintService(self.db).get(user_id, req.constraint_set_id)
@@ -60,7 +59,18 @@ class GenerationService:
                 seed_id = (await MoleculeService(self.db).get_or_create(req.seed_smiles)).id  # type: ignore[arg-type]
             else:
                 await MoleculeService(self.db).get(seed_id)
+        scaffold_smiles = None
+        if req.mode == "scaffold":
+            if not req.scaffold_smiles:
+                raise Invalid("scaffold mode needs scaffold_smiles")
+            scaffold = Chem.MolFromSmiles(req.scaffold_smiles)
+            if scaffold is None:
+                raise Invalid("scaffold_smiles is not a valid molecular structure")
+            scaffold_smiles = Chem.MolToSmiles(scaffold)
+            seed_id = (await MoleculeService(self.db).get_or_create(scaffold_smiles)).id
         settings = {"count": req.count, "rounds": req.rounds, "keep": req.keep, "seed": req.seed}
+        if scaffold_smiles:
+            settings["scaffold_smiles"] = scaffold_smiles
         job = await JobService(self.db).create(user_id, "generation", {"mode": req.mode, **settings, "constraint_set_id": str(cset.id)},
                                                project_id=req.project_id, idempotency_key=idempotency_key)  # fmt: skip
         run = (await self.db.execute(select(GenerationRun).where(GenerationRun.job_id == job.id))).scalar_one_or_none()
