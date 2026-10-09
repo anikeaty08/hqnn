@@ -100,33 +100,87 @@ export function DotWord({ text = 'ENTANGLEBIO', tone = 'dark', intro = true, cla
   );
 }
 
-export function MoleculeGlyph({ tone = 'dark', className = '' }) {
+// The glyph as dots: a benzene ring, its aromatic circle, one bond and an atom, over faint noise.
+const GLYPH = (() => {
+  const cx = 19;
+  const cy = 21;
+  const R = 13.5;
+  const lit = [];
+  const vert = Array.from({ length: 6 }, (_, i) => {
+    const a = ((-90 + i * 60) * Math.PI) / 180;
+    return [cx + R * Math.cos(a), cy + R * Math.sin(a)];
+  });
+  vert.forEach(([x1, y1], i) => {
+    const [x2, y2] = vert[(i + 1) % 6];
+    for (let k = 0; k < 3; k++) lit.push({ x: x1 + ((x2 - x1) * k) / 3, y: y1 + ((y2 - y1) * k) / 3, r: k === 0 ? 1.75 : 1.45, o: 1 });
+  });
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * Math.PI * 2;
+    lit.push({ x: cx + 6.2 * Math.cos(a), y: cy + 6.2 * Math.sin(a), r: 0.95, o: 0.5 });
+  }
+  const [bx, by] = vert[1];
+  const node = { x: 43, y: 7 };
+  for (let k = 1; k < 4; k++) lit.push({ x: bx + ((node.x - bx) * k) / 4, y: by + ((node.y - by) * k) / 4, r: 1.35, o: 1 });
+  lit.push({ x: node.x, y: node.y, r: 3.1, o: 1 });
+  const noise = [];
+  for (let y = 1.5; y <= 39; y += 4.6) {
+    for (let x = 1.5; x <= 47; x += 4.6) {
+      if (lit.every((d) => Math.hypot(d.x - x, d.y - y) > 2.8)) noise.push({ x, y, r: 0.6, o: 0.2 });
+    }
+  }
+  return { lit, noise };
+})();
+
+export function MoleculeGlyph({ tone = 'dark', className = '', intro = true }) {
   const root = useRef(null);
   const color = tone === 'dark' ? 'text-ink' : 'text-paper';
 
-  const spin = () => {
-    const ring = root.current?.querySelector('[data-glyph-ring]');
-    if (!ring || gsap.isTweening(ring)) return;
-    gsap.fromTo(ring, { rotate: 0 }, { rotate: 60, duration: 0.9, ease: 'expo.inOut', transformOrigin: '20px 20px' });
+  useEffect(() => {
+    if (!intro || !root.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const ctx = gsap.context(() => {
+      gsap.from('[data-glyph-dot]', {
+        x: () => gsap.utils.random(-10, 10),
+        y: () => gsap.utils.random(-8, 8),
+        scale: 0,
+        opacity: 0,
+        transformOrigin: '50% 50%',
+        duration: 0.7,
+        ease: 'back.out(2.2)',
+        stagger: { each: 0.008, from: 'random' },
+      });
+    }, root);
+    return () => ctx.revert();
+  }, [intro]);
+
+  const dots = () => root.current?.querySelectorAll('[data-glyph-dot]') || [];
+  const gather = () => {
+    const d = dots();
+    if (!d.length || gsap.isTweening(d[0])) return;
+    gsap.timeline()
+      .to(d, { x: () => gsap.utils.random(-2.5, 2.5), y: () => gsap.utils.random(-2, 2), duration: 0.16, stagger: { each: 0.003, from: 'random' } })
+      .to(d, { x: 0, y: 0, duration: 0.7, ease: 'elastic.out(1, .5)', stagger: { each: 0.004, from: 'random' } });
+  };
+  const scramble = () => {
+    const d = dots();
+    gsap.killTweensOf(d);
+    gsap.timeline()
+      .to(d, { x: () => gsap.utils.random(-18, 18), y: () => gsap.utils.random(-14, 14), scale: () => gsap.utils.random(0.4, 1.6), transformOrigin: '50% 50%', duration: 0.3, ease: 'power3.out', stagger: { each: 0.003, from: 'random' } })
+      .to(d, { x: 0, y: 0, scale: 1, duration: 1.1, ease: 'elastic.out(1, .45)', stagger: { each: 0.004, from: 'random' } });
   };
 
   return (
-    <svg ref={root} viewBox="0 0 48 40" aria-hidden="true" onPointerEnter={spin} className={`overflow-visible ${color} ${className}`}>
-      <g data-glyph-ring fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round">
-        <path d="M20 6.5 31.7 13.25v13.5L20 33.5 8.3 26.75v-13.5Z" />
-        <circle cx="20" cy="20" r="5.6" strokeWidth="1.8" opacity=".45" />
-      </g>
-      <path d="M31.7 13.25 41 8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-      <circle cx="42.5" cy="7.2" r="3.2" fill="currentColor" />
+    <svg ref={root} viewBox="0 0 48 40" aria-hidden="true" onPointerEnter={gather} onClick={scramble} className={`overflow-visible ${color} ${className}`}>
+      {GLYPH.noise.map((d, i) => <circle key={`n${i}`} data-glyph-dot cx={d.x} cy={d.y} r={d.r} opacity={d.o} fill="currentColor" />)}
+      {GLYPH.lit.map((d, i) => <circle key={`l${i}`} data-glyph-dot cx={d.x} cy={d.y} r={d.r} opacity={d.o} fill="currentColor" />)}
     </svg>
   );
 }
 
-export function Wordmark({ tone = 'dark', className = '', large = false }) {
+export function Wordmark({ tone = 'dark', className = '', large = false, compact = false }) {
   return (
     <span className={`inline-flex items-center gap-3 ${className}`}>
-      <MoleculeGlyph tone={tone} className={large ? 'h-[clamp(2.7rem,7.5vw,7.5rem)] w-auto shrink-0' : 'h-[26px] w-auto'} />
-      <DotWord tone={tone} className={large ? 'h-[clamp(2.25rem,6vw,6rem)]' : 'h-[16px] lg:h-[18px]'} />
+      <MoleculeGlyph tone={tone} className={large ? 'h-[clamp(2.7rem,7.5vw,7.5rem)] w-auto shrink-0' : compact ? 'h-[26px] w-auto' : 'h-[30px] w-auto'} />
+      <DotWord tone={tone} className={large ? 'h-[clamp(2.25rem,6vw,6rem)]' : compact ? 'h-[11px]' : 'h-[16px] lg:h-[18px]'} />
     </span>
   );
 }

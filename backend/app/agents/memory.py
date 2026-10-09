@@ -15,6 +15,8 @@ from app.models.ai import MemoryFact
 
 DEDUPE_SIMILARITY = 0.92
 MAX_FACTS_PER_USER = 200
+RECENT_ALWAYS = 3
+_SELF_REFERENCE = re.compile(r"\b(?:i|i'm|i've|my|me|mine|we|our|ours)\b", re.I)
 _PATTERNS = [
     (re.compile(r"\b(?:i|we)(?:'m| am)? (?:work(?:ing)? on|study(?:ing)?|research(?:ing)?) ([^.;\n]{3,80})", re.I), "works on {}"),
     (re.compile(r"\bmy (?:target|protein|project|focus) is ([^.;\n]{3,60})", re.I), "target/project: {}"),
@@ -60,7 +62,14 @@ class MemoryService:
             return []
         q = (await self.embedder.embed([query]))[0]
         scored = sorted(((cosine(q, r.embedding), r.fact) for r in rows), reverse=True)
-        return [f for s, f in scored[:k] if s >= min_score]
+        hits = [f for s, f in scored[:k] if s >= min_score]
+        # Questions about the user themself ("what do I work on?") rarely resemble a stored fact, so the
+        # newest few facts are always offered as background, whatever their similarity score.
+        if _SELF_REFERENCE.search(query):
+            for r in sorted(rows, key=lambda r: r.created_at, reverse=True)[:RECENT_ALWAYS]:
+                if r.fact not in hits:
+                    hits.append(r.fact)
+        return hits[: k + RECENT_ALWAYS]
 
     async def forget_all(self, user_id: uuid.UUID) -> int:
         res = await self.db.execute(delete(MemoryFact).where(MemoryFact.user_id == user_id))

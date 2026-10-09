@@ -9,7 +9,8 @@ from sqlalchemy import select
 from app.agents.discovery import DiscoveryService
 from app.core.deps import Db, User_
 from app.core.errors import NotFound
-from app.models.ai import ChatMessage, ChatSession
+from app.agents.memory import MemoryService
+from app.models.ai import ChatMessage, ChatSession, MemoryFact
 from app.services.reports import ReportService
 
 router = APIRouter(tags=["ai"])
@@ -72,8 +73,24 @@ async def raise_budget(run_id: uuid.UUID, body: BudgetIn, user: User_, db: Db) -
 
 @router.get("/chat/sessions")
 async def sessions(user: User_, db: Db) -> list[dict]:
+    """The history list: newest first, each with a title taken from the first question and a message count."""
     rows = (await db.execute(select(ChatSession).where(ChatSession.user_id == user.id, ChatSession.deleted_at.is_(None)).order_by(ChatSession.created_at.desc()).limit(100))).scalars().all()
-    return [{"id": str(s.id), "subject_kind": s.subject_kind, "subject_id": str(s.subject_id) if s.subject_id else None, "created_at": s.created_at.isoformat()} for s in rows]
+    ids = [s.id for s in rows]
+    first: dict = {}
+    counts: dict = {}
+    last: dict = {}
+    if ids:
+        msgs = (await db.execute(select(ChatMessage.session_id, ChatMessage.role, ChatMessage.content, ChatMessage.created_at).where(ChatMessage.session_id.in_(ids), ChatMessage.deleted_at.is_(None)).order_by(ChatMessage.created_at))).all()
+        for sid, role, content, at in msgs:
+            counts[sid] = counts.get(sid, 0) + 1
+            last[sid] = at
+            if role == "user" and sid not in first:
+                first[sid] = content
+    return [
+        {"id": str(s.id), "subject_kind": s.subject_kind, "subject_id": str(s.subject_id) if s.subject_id else None, "created_at": s.created_at.isoformat(),
+         "title": (first.get(s.id) or "New chat")[:80], "messages": counts.get(s.id, 0), "last_at": (last.get(s.id) or s.created_at).isoformat()}
+        for s in rows
+    ]
 
 
 @router.get("/chat/sessions/{session_id}/messages")
@@ -97,6 +114,26 @@ async def playbooks(user: User_) -> dict:
     from app.agents.playbooks import DESCRIPTIONS
 
     return DESCRIPTIONS
+
+
+@router.get("/memory")
+async def list_memory(user: User_, db: Db) -> list[dict]:
+    """What the assistant remembers about this user: facts taken from their own words, nothing else."""
+    rows = (await db.execute(select(MemoryFact).where(MemoryFact.user_id == user.id).order_by(MemoryFact.created_at.desc()).limit(200))).scalars().all()
+    return [{"id": str(f.id), "fact": f.fact, "created_at": f.created_at.isoformat()} for f in rows]
+
+
+@router.delete("/memory/{fact_id}", status_code=204)
+async def forget_fact(fact_id: uuid.UUID, user: User_, db: Db) -> None:
+    f = (await db.execute(select(MemoryFact).where(MemoryFact.id == fact_id, MemoryFact.user_id == user.id))).scalar_one_or_none()
+    if f is None:
+        raise NotFound("memory not found")
+    await db.delete(f)
+
+
+@router.delete("/memory", status_code=204)
+async def forget_everything(user: User_, db: Db) -> None:
+    await MemoryService(db).forget_all(user.id)
 
 
 _ = Response

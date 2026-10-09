@@ -7,12 +7,13 @@ const b64url = (input) => Buffer.from(input).toString('base64url');
 
 /**
  * Local development sign-in: mints the HS256 token the backend accepts when AUTH_MODE=dev.
- * The secret never reaches the browser. Disabled unless AUTH_MODE is "dev" and NODE_ENV is not production.
+ * The secret never reaches the browser. Disabled unless AUTH_MODE is "dev" and either NODE_ENV is not production or ALLOW_DEV_AUTH=true.
  */
 export async function POST(request) {
   const mode = process.env.AUTH_MODE || 'dev';
   const secret = process.env.DEV_JWT_SECRET;
-  if (mode !== 'dev' || process.env.NODE_ENV === 'production' || !secret) {
+  const allowed = process.env.NODE_ENV !== 'production' || process.env.ALLOW_DEV_AUTH === 'true';
+  if (mode !== 'dev' || !allowed || !secret) {
     return NextResponse.json({ error: { code: 'unavailable', message: 'Development sign-in is not enabled on this deployment.' } }, { status: 404 });
   }
   let body;

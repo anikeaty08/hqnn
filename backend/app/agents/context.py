@@ -20,4 +20,5 @@ class AppContext:
     send: object | None = None  # async callable(dict) to this user's socket (streaming)
     has_subject: bool = False
     trusted_context: list[str] = field(default_factory=list)  # the question + subject summary: numbers here are not 'invented'
+    force_tool: bool = False  # set on a retry: the next model turn must call a tool (the SDK resets it to auto afterwards)
     extra_instructions: str = ""  # recalled memory + subject summary, appended to the system instructions

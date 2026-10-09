@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     daily_gpu_minutes_cap: int = 120
     daily_quantum_shots_cap: int = 20_000
     api_rate_limit_per_minute: int = 120
+    # browser origins allowed to call the API; empty outside local development (the ALB serves one origin)
+    cors_origins: list[str] = []
     ws_rate_limit_per_minute: int = 240
     ws_ping_seconds: int = 25
     trash_retention_days: int = 30

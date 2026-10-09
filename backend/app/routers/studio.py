@@ -103,7 +103,12 @@ async def generation_results(run_id: uuid.UUID, user: User_, db: Db, passed_only
 @router.post("/docking", status_code=202)
 async def dock(body: DockIn, user: User_, db: Db) -> dict:
     job = await DockingService(db).start_many(user.id, body.project_id, body.molecule_ids, body.pdb_id, body.target_id, body.box, body.exhaustiveness)
-    return {"job_id": str(job.id), "status": job.status, "est_cents": job.est_cents}
+    from sqlalchemy import select
+
+    from app.models.jobs import DockingRun
+
+    run_id = (await db.execute(select(DockingRun.id).where(DockingRun.job_id == job.id))).scalar_one_or_none()
+    return {"job_id": str(job.id), "run_id": str(run_id) if run_id else None, "status": job.status, "est_cents": job.est_cents}
 
 
 @router.get("/docking/{run_id}")

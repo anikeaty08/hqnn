@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { FlipChars, Reveal } from './fx';
@@ -95,26 +95,135 @@ function PlanChecklist() {
   );
 }
 
+const QUESTIONS = [
+  { q: 'Why does this candidate fail the hERG constraint?', ctx: ['Molecule', 'Constraint set'] },
+  { q: 'Which atoms are driving the toxicity prediction?', ctx: ['Molecule', 'Prediction run'] },
+  { q: 'How does the quantum model compare to its classical twin here?', ctx: ['Prediction run', 'Model version'] },
+  { q: 'What changed between round 3 and round 4 of this generation?', ctx: ['Generation run'] },
+  { q: 'Is this pose stable? Which residues hold the ligand?', ctx: ['Docked pose', 'Target'] },
+  { q: 'Summarise what this screening job found.', ctx: ['Job', 'Project'] },
+  { q: 'Which approved drugs look most like this molecule?', ctx: ['Molecule'] },
+  { q: 'Is this molecule inside the model’s applicability domain?', ctx: ['Prediction run'] },
+  { q: 'What does the literature say about BACE-1 inhibitors with this scaffold?', ctx: ['Target', 'Literature'] },
+  { q: 'Which constraint removed the most candidates?', ctx: ['Generation run', 'Constraint set'] },
+  { q: 'Why did the sweep favour the ZZ feature map?', ctx: ['Quantum sweep'] },
+  { q: 'How confident is the solubility estimate, and why?', ctx: ['Prediction run'] },
+  { q: 'What should the team test next on this target?', ctx: ['Target', 'Discovery board'] },
+  { q: 'Explain this BOILED-Egg result in plain language.', ctx: ['Molecule'] },
+];
+
 function AskComposer() {
-  const chips = ['Molecule', 'Prediction run', 'Docked pose'];
+  const chipsRef = useRef(null);
+  const [i, setI] = useState(0);
+  const [text, setText] = useState('');
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setText(QUESTIONS[0].q);
+      return undefined;
+    }
+    let timer = 0;
+    let n = 0;
+    let alive = true;
+    const q = QUESTIONS[i].q;
+    const type = () => {
+      if (!alive) return;
+      n += 1;
+      setText(q.slice(0, n));
+      if (n < q.length) timer = setTimeout(type, 34 + Math.random() * 40);
+      else timer = setTimeout(erase, 2800);
+    };
+    const erase = () => {
+      if (!alive) return;
+      n -= 2;
+      setText(q.slice(0, Math.max(0, n)));
+      if (n > 0) timer = setTimeout(erase, 14);
+      else timer = setTimeout(() => alive && setI((x) => (x + 1) % QUESTIONS.length), 250);
+    };
+    timer = setTimeout(type, 400);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [i]);
+
+  useLayoutEffect(() => {
+    if (!chipsRef.current) return;
+    gsap.fromTo(chipsRef.current.children, { y: 10, opacity: 0, scale: 0.92 }, { y: 0, opacity: 1, scale: 1, duration: 0.6, ease: 'back.out(2)', stagger: 0.08 });
+  }, [i]);
+
   return (
     <div className="mt-8 rounded-xl border border-ink/10 bg-paper p-4">
-      <div className="flex flex-wrap gap-2">
-        {chips.map((c) => (
-          <span key={c} data-ask-chip className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-card px-3 py-1 text-[12px] text-ink/70">
+      <div ref={chipsRef} className="flex min-h-[30px] flex-wrap gap-2">
+        {QUESTIONS[i].ctx.map((c) => (
+          <span key={`${i}-${c}`} className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 bg-card px-3 py-1 text-[12px] text-ink/70">
             <span className="h-1.5 w-1.5 rounded-full bg-ink" />
             {c}
           </span>
         ))}
       </div>
-      <p className="mt-4 text-[15px] text-ink/85">
-        <span data-ask-text>Why does this candidate fail the hERG constraint?</span>
+      <p className="mt-4 min-h-[3em] text-[15px] leading-relaxed text-ink/85" aria-live="off">
+        <span className="sr-only">{QUESTIONS[i].q}</span>
+        <span aria-hidden="true">{text}</span>
         <span className="caret" aria-hidden="true" />
       </p>
       <div className="mt-4 flex items-center justify-between border-t border-ink/10 pt-3">
         <span className="caption text-[9.5px] text-taupe">Context attached automatically</span>
         <span className="caption rounded-md bg-ink px-3 py-1 text-[9.5px] text-paper">Ask</span>
       </div>
+    </div>
+  );
+}
+
+/** A card that leans toward the pointer in 3D, with a soft spotlight following it. */
+function TiltCard({ dark, children }) {
+  const ref = useRef(null);
+  const glow = useRef(null);
+  const tilt = useRef(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce), (pointer: coarse)').matches) return undefined;
+    const rx = gsap.quickTo(el, 'rotateX', { duration: 0.8, ease: 'power3.out' });
+    const ry = gsap.quickTo(el, 'rotateY', { duration: 0.8, ease: 'power3.out' });
+    tilt.current = { rx, ry };
+    return () => gsap.killTweensOf(el);
+  }, []);
+
+  const move = (e) => {
+    const r = ref.current.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    const y = (e.clientY - r.top) / r.height;
+    tilt.current?.ry((x - 0.5) * 7);
+    tilt.current?.rx(-(y - 0.5) * 6);
+    if (glow.current) {
+      glow.current.style.setProperty('--mx', `${x * 100}%`);
+      glow.current.style.setProperty('--my', `${y * 100}%`);
+      glow.current.style.opacity = '1';
+    }
+  };
+  const leave = () => {
+    tilt.current?.rx(0);
+    tilt.current?.ry(0);
+    if (glow.current) glow.current.style.opacity = '0';
+  };
+
+  return (
+    <div className="[perspective:1400px]" data-agent-card>
+      <article
+        ref={ref}
+        onPointerMove={move}
+        onPointerLeave={leave}
+        className={`relative flex h-full flex-col overflow-hidden rounded-[22px] p-7 [transform-style:preserve-3d] sm:p-10 ${dark ? 'bg-ink text-paper' : 'border border-ink/10 bg-card text-ink'}`}
+      >
+        <span
+          ref={glow}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-500"
+          style={{ background: `radial-gradient(520px circle at var(--mx, 50%) var(--my, 50%), ${dark ? 'rgba(243,245,247,0.08)' : 'rgba(10,16,22,0.05)'}, transparent 60%)` }}
+        />
+        <div className="relative flex flex-1 flex-col">{children}</div>
+      </article>
     </div>
   );
 }
@@ -140,15 +249,6 @@ export default function Intelligence() {
         ease: 'expo.out',
         stagger: 0.04,
         scrollTrigger: { trigger: '[data-agents]', start: 'top 70%', once: true },
-      });
-      gsap.from('[data-ask-chip]', {
-        y: 10,
-        opacity: 0,
-        scale: 0.9,
-        duration: 0.7,
-        ease: 'back.out(2)',
-        stagger: 0.12,
-        scrollTrigger: { trigger: '[data-agents]', start: 'top 60%', once: true },
       });
 
       // the Discovery plan completes as you scroll, and visibly pauses at the approval gate
@@ -199,11 +299,7 @@ export default function Intelligence() {
           {AGENTS.map((a) => {
             const dark = a.key === 'discovery';
             return (
-              <article
-                key={a.key}
-                data-agent-card
-                className={`flex flex-col rounded-[22px] p-7 sm:p-10 ${dark ? 'bg-ink text-paper' : 'border border-ink/10 bg-card text-ink'}`}
-              >
+              <TiltCard key={a.key} dark={dark}>
                 <p className={`caption text-[11px] ${dark ? 'text-paper/45' : 'text-taupe'}`}>{dark ? '02' : '01'}</p>
                 <h3 className="mt-10 font-serif text-[clamp(2.2rem,3.4vw,3.2rem)] leading-none">{a.name}</h3>
                 <p className={`mt-4 text-[17px] ${dark ? 'text-paper/70' : 'text-ink/70'}`}>{a.lead}</p>
@@ -224,7 +320,7 @@ export default function Intelligence() {
                     <AskComposer />
                   )}
                 </div>
-              </article>
+              </TiltCard>
             );
           })}
         </div>

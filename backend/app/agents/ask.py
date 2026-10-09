@@ -55,7 +55,7 @@ class SdkRunner:
         async def collect(kind: str, payload: dict) -> None:
             events.append((kind, payload))
 
-        agent = build_ask_agent(collect)
+        agent = build_ask_agent(collect, force_tool=ctx.force_tool)
         if stricter:
             ctx.extra_instructions += "\n\n" + guardrails.STRICT_RETRY
         streamer = guardrails.JsonTextStreamer()
@@ -76,7 +76,9 @@ class SdkRunner:
             yield "final", final if isinstance(final, AskAnswer) else AskAnswer(text=str(final))
         except InputGuardrailTripwireTriggered:
             yield "blocked", "input"
-        except OutputGuardrailTripwireTriggered:
+        except OutputGuardrailTripwireTriggered as exc:
+            info = getattr(getattr(exc.guardrail_result, "output", None), "output_info", None)
+            log.info("ask: output guardrail tripped; untraced numbers: %s", getattr(info, "untraced", info))
             yield "blocked", "output"
         except MaxTurnsExceeded:  # a polite partial answer, not a crash
             yield "final", AskAnswer(text="I ran out of steps before finishing. Here is what I found so far; ask a narrower question to continue.", confidence="low")
@@ -131,36 +133,59 @@ class AskService:
             return {"message_id": str(mid), "refused": True}
 
         ctx = AppContext(user_id, project_id, session_id=sid, mode="ask", has_subject=loaded is not None)
-        ctx.trusted_context = [text, json.dumps((loaded or {}).get("summary", {}), default=str), *facts]
+        ctx.trusted_context = [text, json.dumps((loaded or {}).get("summary", {}), default=str), *facts, instructions.REFERENCE_SHEET]
         ctx.extra_instructions = format_subject(loaded) and "\n\n" + format_subject(loaded)
         ctx.extra_instructions += format_for_instructions(facts)
         answer, usage = None, (0, 0)
-        for attempt in range(2):  # output guardrail: retry once with a stricter instruction, then refuse
+        bad_numbers = 0
+        for attempt in range(3):  # output guardrail: retry with a corrective instruction, then refuse
             blocked = None
-            async for kind, val in self.runner.stream(ctx, AgentSession(sid, exclude=user_msg), text, stricter=attempt == 1):
-                if kind == "token":
-                    await out({"type": "chat.token", "session_id": str(sid), "text": val})
-                elif kind == "tool_call":
-                    await out({"type": "chat.tool_call", "session_id": str(sid), **val})
-                elif kind == "usage":
-                    usage = val
-                elif kind == "final":
-                    answer = val
-                elif kind == "blocked":
-                    blocked = val
+            try:
+                async for kind, val in self.runner.stream(ctx, AgentSession(sid, exclude=user_msg), text, stricter=attempt >= 1):
+                    if kind == "token":
+                        await out({"type": "chat.token", "session_id": str(sid), "text": val})
+                    elif kind == "tool_call":
+                        await out({"type": "chat.tool_call", "session_id": str(sid), **val})
+                    elif kind == "usage":
+                        usage = val
+                    elif kind == "final":
+                        answer = val
+                    elif kind == "blocked":
+                        blocked = val
+            except AppError:
+                raise
+            except Exception:  # model provider unreachable or misconfigured: the turn fails, the socket stays up
+                log.exception("ask: model call failed")
+                await out({"type": "chat.error", "session_id": str(sid), "code": "model_unavailable",
+                           "message": "The AI model could not be reached. Check the model configuration and credentials, then try again."})  # fmt: skip
+                return {"session_id": str(sid), "error": "model_unavailable"}
             if blocked == "input":
                 answer = AskAnswer(text=guardrails.REFUSALS["off_topic"], confidence="low")
                 break
             if blocked == "output":
+                ctx.force_tool = True
                 answer = None
                 ctx.tool_results = ctx.tool_results  # keep what tools returned; the retry may use it
                 continue
             if answer is not None:
+                if guardrails.looks_like_plan(answer.text) and attempt < 2:
+                    log.info("ask: model returned a plan instead of an answer; retrying")
+                    ctx.extra_instructions += "\n\n" + guardrails.PLAN_RETRY
+                    ctx.force_tool = True
+                    await out({"type": "chat.reset", "session_id": str(sid)})
+                    answer = None
+                    continue
                 v = guardrails.check_output(answer.text, ctx.tool_results, ctx.trusted_context)
                 if v.ok:
                     break
-                log.info("output guardrail: %d untraced numbers", len(v.untraced))
+                if attempt < 2:
+                    ctx.extra_instructions += "\n\n" + guardrails.STRICT_RETRY
+                ctx.force_tool = True
+                log.info("output guardrail: %d untraced numbers %s in %r", len(v.untraced), v.untraced, answer.text[:400])
                 answer = None
+                bad_numbers += 1
+                if bad_numbers >= 2:  # one corrective retry for untraced numbers, then refuse
+                    break
         if answer is None:
             answer = AskAnswer(text=guardrails.OUTPUT_REFUSAL, confidence="low")
         citations = self._citations(answer, ctx)
