@@ -49,6 +49,7 @@ async def run_one(handlers_=None):
 def test_queue_routing_and_cost_estimates():
     assert queue_for("training") == queue_for("docking") == queue_for("render") == "heavy"
     assert queue_for("batch_screen") == queue_for("generation") == queue_for("agent_run") == "cpu"
+    assert queue_for("retrosynthesis") == "retro"
     assert estimate_cents("batch_screen", {"n_molecules": 1000}) >= 1 and estimate_cents("validation", {}) == 0
     assert estimate_cents("docking", {"n_ligands": 10}) > estimate_cents("docking", {"n_ligands": 1})
 
@@ -282,7 +283,53 @@ async def test_reaper_requeues_jobs_that_were_never_sent(users):
         await db.execute(update(Job).where(Job.id == jid).values(created_at=utcnow() - timedelta(minutes=30)))
     async with session_scope() as db:
         assert await JobService(db).requeue_unsent() == 1
+        job = (await db.execute(select(Job).where(Job.id == jid))).scalar_one()
+        assert job.dispatched_at is not None
+        assert await JobService(db).requeue_unsent() == 0
     assert get_queue().depth("cpu") == 1
+
+
+async def test_reaper_only_requeues_its_queue(users):
+    cpu_id = await make_job(users["alice"])
+    async with session_scope() as db:
+        retro = await JobService(db).create(users["alice"], "retrosynthesis", {"smiles": "CCO"}, defer_send=True)
+        await db.execute(update(Job).where(Job.id.in_([cpu_id, retro.id])).values(created_at=utcnow() - timedelta(minutes=30)))
+    async with session_scope() as db:
+        assert await JobService(db).requeue_unsent(queue_name="retro") == 1
+    assert get_queue().depth("retro") == 1
+    assert get_queue().depth("cpu") == 0  # the retro reaper leaves CPU work untouched
+
+
+async def test_retry_resets_worker_timestamps(users):
+    jid = await make_job(users["alice"])
+    async with session_scope() as db:
+        await db.execute(update(Job).where(Job.id == jid).values(
+            status="failed", started_at=utcnow(), finished_at=utcnow(), error="transient"))
+    async with session_scope() as db:
+        retried = await JobService(db).retry(users["alice"], jid)
+        assert retried.status == "queued"
+        assert retried.started_at is None
+        assert retried.heartbeat_at is None
+        assert retried.dispatched_at is None
+
+
+async def test_batch_one_shot_runs_the_persisted_job_without_a_queue_receipt(users, handlers):
+    async with session_scope() as db:
+        job = await JobService(db).create(users["alice"], "training", {}, defer_send=True)
+        job_id = job.id
+    seen = []
+
+    async def train(ctx):
+        seen.append(ctx.job_id)
+        return {"trained": True}
+
+    handlers["training"] = train
+    outcome = await R.JobRunner(get_queue(), "heavy").run_job(job_id)
+
+    assert outcome == "succeeded"
+    assert seen == [job_id]
+    assert (await status(job_id)).result == {"trained": True}
+    assert get_queue().depth("heavy") == 0
 
 
 async def test_job_visibility_owner_and_project_members_only(users):

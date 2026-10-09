@@ -5,7 +5,9 @@ from sqlalchemy import select
 
 from app.clients.queue import get_queue
 from app.core.db import session_scope
-from app.jobs import handlers  # noqa: F401  (registers the real handlers)
+from app.jobs import handlers
+
+handlers.register_all()
 from app.jobs.runner import JobRunner
 from app.models.core import ProjectMolecule
 from app.models.jobs import Job, Upload, UploadIssue
@@ -94,6 +96,8 @@ async def test_confirm_creates_one_idempotent_screening_job_and_it_runs(client, 
     assert ran == 1
     job = (await client.get(f"/jobs/{first['job_id']}", headers=A)).json()
     assert job["status"] == "succeeded" and job["result"]["n_screened"] == 12 and job["result"]["n_passed"] == 12 and job["progress_pct"] == 100
+    exported = await client.get(f"/exports/screening/{first['job_id']}", headers=A)
+    assert exported.status_code == 200 and len(exported.json()) == 12 and exported.json()[0]["values"]
     assert fake_engine.calls == 3  # chunk_size=5 in tests → 12 molecules in 3 batched model calls, not 12
     board = (await client.get(f"/projects/{pid}/board", headers=A)).json()
     assert len(board["columns"]["screened"]) == 12  # all moved new → screened automatically

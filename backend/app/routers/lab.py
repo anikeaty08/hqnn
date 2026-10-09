@@ -27,6 +27,7 @@ class CircuitIn(BaseModel):
 
 class RunIn(CircuitIn):
     project_id: uuid.UUID
+    target_id: uuid.UUID | None = None
     property_key: str
     seed: int = 0
     epochs: int = Field(default=40, ge=1, le=300)
@@ -47,7 +48,8 @@ class PromoteIn(BaseModel):
 
 
 def _lab(b: RunIn) -> LabConfig:
-    return LabConfig(b.property_key, b.feature_map, b.qubits, b.layers, b.entanglement, b.backend, b.noise_p, b.seed, b.epochs, b.members, b.train_fraction, b.shots, b.device_arn)
+    return LabConfig(b.property_key, b.feature_map, b.qubits, b.layers, b.entanglement, b.backend, b.noise_p,
+                     b.seed, b.epochs, b.members, b.train_fraction, b.shots, b.device_arn, target_id=b.target_id)
 
 
 @router.post("/preview")
@@ -73,7 +75,7 @@ async def start_run(body: RunIn, user: User_, db: Db) -> dict:
 
 @router.get("/runs")
 async def list_runs(project_id: uuid.UUID, user: User_, db: Db, limit: int = Query(100, le=500)) -> list[dict]:
-    return [{"id": str(r.id), "property": r.property_key, "backend": r.backend, "feature_map": r.feature_map, "qubits": r.qubits, "layers": r.layers, "sweep_id": str(r.sweep_id) if r.sweep_id else None,
+    return [{"id": str(r.id), "target_id": str(r.target_id) if r.target_id else None, "property": r.property_key, "backend": r.backend, "feature_map": r.feature_map, "qubits": r.qubits, "layers": r.layers, "sweep_id": str(r.sweep_id) if r.sweep_id else None,
              "primary": ((r.metrics or {}).get("quantum") or {}).get("primary"), "promoted": r.promoted_model_id is not None} for r in await QuantumService(db).list_runs(user.id, project_id, limit)]  # fmt: skip
 
 

@@ -54,4 +54,5 @@ jobs:
       - run: |
           docker build -t $ECR/hqnn-api:${{ github.sha }} backend && docker push $ECR/hqnn-api:${{ github.sha }}
           docker build -f backend/Dockerfile.heavy -t $ECR/hqnn-heavy:${{ github.sha }} backend && docker push $ECR/hqnn-heavy:${{ github.sha }}
+          docker build -f backend/Dockerfile --build-arg EXTRAS=retro -t $ECR/hqnn-retro:${{ github.sha }} backend && docker push $ECR/hqnn-retro:${{ github.sha }}
         env: { ECR: "${{ secrets.ECR_REGISTRY }}" }

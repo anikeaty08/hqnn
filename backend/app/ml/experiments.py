@@ -12,9 +12,8 @@ import numpy as np
 
 from app.ml.benchmark import BenchmarkConfig, RunResult, run_single
 from app.ml.circuit import FEATURE_MAPS, CircuitConfig
+from app.ml.parameters import SWEEPABLE
 from app.ml.pipeline import Prepared
-
-SWEEPABLE = ("feature_map", "qubits", "layers", "train_fraction", "noise_p", "backend")
 
 
 @dataclass(frozen=True, slots=True)

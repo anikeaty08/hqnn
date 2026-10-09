@@ -29,28 +29,28 @@ resource "aws_db_subnet_group" "main" {
 
 # PostgreSQL 16 in a private subnet with no internet route; pgvector is enabled by the first migration.
 resource "aws_db_instance" "main" {
-  identifier                 = "hqnn-${var.env}"
-  engine                     = "postgres"
-  engine_version             = "16"
-  instance_class             = var.db_instance_class
-  allocated_storage          = 50
-  max_allocated_storage      = 500
-  storage_type               = "gp3"
-  storage_encrypted          = true
-  kms_key_id                 = aws_kms_key.main.arn
-  db_name                    = "hqnn"
-  username                   = "hqnn"
-  password                   = random_password.db.result
-  db_subnet_group_name       = aws_db_subnet_group.main.name
-  vpc_security_group_ids     = [aws_security_group.db.id]
-  publicly_accessible        = false
-  multi_az                   = var.env == "prod"
-  backup_retention_period    = 14
-  deletion_protection        = var.env == "prod"
-  skip_final_snapshot        = var.env != "prod"
-  final_snapshot_identifier  = var.env == "prod" ? "hqnn-final" : null
-  auto_minor_version_upgrade = true
-  performance_insights_enabled = true
+  identifier                      = "hqnn-${var.env}"
+  engine                          = "postgres"
+  engine_version                  = "16"
+  instance_class                  = var.db_instance_class
+  allocated_storage               = 50
+  max_allocated_storage           = 500
+  storage_type                    = "gp3"
+  storage_encrypted               = true
+  kms_key_id                      = aws_kms_key.main.arn
+  db_name                         = "hqnn"
+  username                        = "hqnn"
+  password                        = random_password.db.result
+  db_subnet_group_name            = aws_db_subnet_group.main.name
+  vpc_security_group_ids          = [aws_security_group.db.id]
+  publicly_accessible             = false
+  multi_az                        = var.env == "prod"
+  backup_retention_period         = 14
+  deletion_protection             = var.env == "prod"
+  skip_final_snapshot             = var.env != "prod"
+  final_snapshot_identifier       = var.env == "prod" ? "hqnn-final" : null
+  auto_minor_version_upgrade      = true
+  performance_insights_enabled    = true
   enabled_cloudwatch_logs_exports = ["postgresql"]
 }
 
@@ -123,22 +123,22 @@ resource "aws_s3_bucket_policy" "tls_only" {
   })
 }
 
-# Two queues, each with a dead-letter queue: maxReceiveCount = 3 (docs/design/jobs.md).
+# Every worker queue has a dead-letter queue: maxReceiveCount = 3 (docs/design/jobs.md).
 resource "aws_sqs_queue" "dlq" {
-  for_each                  = toset(["cpu", "heavy"])
+  for_each                  = toset(["cpu", "heavy", "retro"])
   name                      = "hqnn-${var.env}-${each.key}-dlq"
   message_retention_seconds = 1209600
   kms_master_key_id         = aws_kms_key.main.id
 }
 resource "aws_sqs_queue" "q" {
-  for_each                   = toset(["cpu", "heavy"])
+  for_each                   = toset(["cpu", "heavy", "retro"])
   name                       = "hqnn-${var.env}-${each.key}"
   visibility_timeout_seconds = 120
   receive_wait_time_seconds  = 20
   kms_master_key_id          = aws_kms_key.main.id
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.dlq[each.key].arn
-    maxReceiveCount     = 3
+    maxReceiveCount     = each.key == "heavy" ? 5 : 3
   })
 }
 
@@ -149,6 +149,11 @@ resource "aws_ecr_repository" "api" {
 }
 resource "aws_ecr_repository" "heavy" {
   name                 = "hqnn-heavy"
+  image_tag_mutability = "IMMUTABLE"
+  image_scanning_configuration { scan_on_push = true }
+}
+resource "aws_ecr_repository" "retro" {
+  name                 = "hqnn-retro"
   image_tag_mutability = "IMMUTABLE"
   image_scanning_configuration { scan_on_push = true }
 }

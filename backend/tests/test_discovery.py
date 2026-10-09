@@ -8,7 +8,9 @@ from app.agents.discovery import DiscoveryEngine, DiscoveryService, StepOutcome
 from app.clients.queue import get_queue
 from app.core.db import session_scope
 from app.core.errors import Conflict, Invalid, NotFound
-from app.jobs import handlers  # noqa: F401
+from app.jobs import handlers
+
+handlers.register_all()
 from app.jobs.runner import JobRunner
 from app.models.ai import AgentRun, AgentStep
 from app.models.jobs import Job

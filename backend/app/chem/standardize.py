@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from app.ml.curation import ORGANIC_SUBSET
+from app.chem.elements import ORGANIC_SUBSET
 
 
 @dataclass(slots=True)

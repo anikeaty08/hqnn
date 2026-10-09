@@ -151,6 +151,79 @@ class GraphGA:
         return out
 
 
+class ScaffoldGA(GraphGA):
+    """Graph mutations constrained to retain a required molecular substructure.
+
+    Mutations that alter or remove the core are discarded. This deliberately uses the same
+    mutation operators as seed generation, so the rest of the candidate validation/scoring loop
+    remains identical and the returned molecules can be audited against the requested core.
+    """
+
+    def __init__(self, scaffold_smiles: str, max_attempts_per_candidate: int = 40):
+        scaffold = Chem.MolFromSmiles(scaffold_smiles)
+        if scaffold is None:
+            raise ValueError("invalid scaffold SMILES")
+        self.scaffold = scaffold
+        self.max_attempts_per_candidate = max_attempts_per_candidate
+
+    def generate(self, parents: list[str], n: int, rng: random.Random) -> list[str]:
+        out: list[str] = []
+        if not parents:
+            return out
+        attempts = 0
+        while len(out) < n and attempts < n * self.max_attempts_per_candidate:
+            attempts += 1
+            source = rng.choice(parents)
+            mol = Chem.MolFromSmiles(source)
+            if mol is None:
+                continue
+            core_atoms = frozenset(mol.GetSubstructMatch(self.scaffold))
+            if not core_atoms:
+                continue
+            candidate = self._mutate_outside_core(mol, core_atoms, rng)
+            mol = Chem.MolFromSmiles(candidate) if candidate else None
+            if mol is not None and mol.HasSubstructMatch(self.scaffold):
+                out.append(Chem.MolToSmiles(mol))
+        return out
+
+    @staticmethod
+    def _mutate_outside_core(mol: Chem.Mol, core_atoms: frozenset[int], rng: random.Random) -> str | None:
+        """Keep one concrete core atom mapping intact; substructure post-filtering alone could
+        incorrectly accept a mutation that damaged this core when a second copy was present."""
+        actions = ["add", "attach"]
+        if any(a.GetIdx() not in core_atoms and a.GetDegree() == 1 for a in mol.GetAtoms()):
+            actions.append("delete")
+        if any(a.GetIdx() not in core_atoms and a.GetSymbol() in SWAPS and not a.GetIsAromatic() for a in mol.GetAtoms()):
+            actions.append("atom")
+        if any(b.GetBeginAtomIdx() not in core_atoms and b.GetEndAtomIdx() not in core_atoms and not b.GetIsAromatic() and not b.IsInRing() for b in mol.GetBonds()):
+            actions.append("bond")
+
+        action = rng.choice(actions)
+        if action == "add":
+            return add_atom(mol, rng)
+        if action == "attach":
+            return attach_fragment(mol, rng)
+        rw = Chem.RWMol(mol)
+        if action == "delete":
+            choices = [a.GetIdx() for a in mol.GetAtoms() if a.GetIdx() not in core_atoms and a.GetDegree() == 1]
+            if choices:
+                rw.RemoveAtom(rng.choice(choices))
+                return _sanitised(rw)
+        elif action == "atom":
+            choices = [a.GetIdx() for a in mol.GetAtoms() if a.GetIdx() not in core_atoms and a.GetSymbol() in SWAPS and not a.GetIsAromatic()]
+            if choices:
+                atom = rw.GetAtomWithIdx(rng.choice(choices))
+                atom.SetAtomicNum(Chem.GetPeriodicTable().GetAtomicNumber(rng.choice(SWAPS[atom.GetSymbol()])))
+                return _sanitised(rw)
+        elif action == "bond":
+            choices = [b.GetIdx() for b in mol.GetBonds() if b.GetBeginAtomIdx() not in core_atoms and b.GetEndAtomIdx() not in core_atoms and not b.GetIsAromatic() and not b.IsInRing()]
+            if choices:
+                bond = rw.GetBondWithIdx(rng.choice(choices))
+                bond.SetBondType(Chem.BondType.DOUBLE if bond.GetBondType() == Chem.BondType.SINGLE else Chem.BondType.SINGLE)
+                return _sanitised(rw)
+        return None
+
+
 def scratch_population(library: list[str], size: int, rng: random.Random) -> list[str]:
     """From-scratch mode starts from fragment recombinations of a seed library (drug-like space)."""
     pop: list[str] = []

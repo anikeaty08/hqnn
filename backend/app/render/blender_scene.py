@@ -107,20 +107,28 @@ def setup_world_and_light(radius):
 def configure_render(args):
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
+    # Blender is used both on GPU-backed AWS Batch hosts and CPU-only Docker laptops.
+    # Discover devices even in CPU mode; otherwise Cycles can have no active device.
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    prefs.get_devices()
+    sc.cycles.device = "CPU"
+    for device in prefs.devices:
+        device.use = device.type == "CPU"
     sc.cycles.samples = args.samples
-    sc.cycles.use_denoising = True
+    denoisers = {item.identifier for item in sc.cycles.bl_rna.properties["denoiser"].enum_items}
+    sc.cycles.use_denoising = bool(denoisers)
     sc.render.resolution_x = sc.render.resolution_y = args.resolution
     sc.render.film_transparent = False
     sc.render.image_settings.file_format = "PNG"
-    prefs = bpy.context.preferences.addons["cycles"].preferences
     if args.gpu:
         for kind in ("OPTIX", "CUDA", "HIP", "METAL"):
             try:
                 prefs.compute_device_type = kind
                 prefs.get_devices()
-                if any(d.type != "CPU" for d in prefs.devices):
+                gpu_devices = [d for d in prefs.devices if d.type != "CPU"]
+                if gpu_devices:
                     for d in prefs.devices:
-                        d.use = True
+                        d.use = d.type != "CPU"
                     sc.cycles.device = "GPU"
                     break
             except Exception:  # noqa: BLE001

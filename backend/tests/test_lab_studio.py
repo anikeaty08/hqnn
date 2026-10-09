@@ -1,5 +1,6 @@
 import json
 import random
+import shutil
 import subprocess
 import sys
 import uuid
@@ -226,9 +227,9 @@ def test_loop_stops_on_cancel_and_on_convergence():
 
 
 async def test_generation_service_validates_and_handoff_flips_failed_rules(users):
+    from app.chem import constraints as c
     from app.services.constraints import ConstraintService
     from app.services.generation import GenerationRequest, GenerationService
-    from app.chem import constraints as c
 
     pid = await proj(users)
     async with session_scope() as db:
@@ -236,9 +237,11 @@ async def test_generation_service_validates_and_handoff_flips_failed_rules(users
         csid = cs.id
     async with session_scope() as db:
         svc = GenerationService(db)
-        for bad in (GenerationRequest(pid, csid, "scaffold"), GenerationRequest(pid, csid, "seed"), GenerationRequest(pid, csid, "seed", seed_smiles="CCO", count=0), GenerationRequest(pid, csid, "bogus")):
+        for bad in (GenerationRequest(pid, csid, "scaffold"), GenerationRequest(pid, csid, "scaffold", scaffold_smiles="not smiles"), GenerationRequest(pid, csid, "seed"), GenerationRequest(pid, csid, "seed", seed_smiles="CCO", count=0), GenerationRequest(pid, csid, "bogus")):
             with pytest.raises(Invalid):
                 await svc.start(users["alice"], bad)
+        scaffold_run, _ = await svc.start(users["alice"], GenerationRequest(pid, csid, "scaffold", scaffold_smiles="c1ccccc1", count=10, rounds=2))
+        assert scaffold_run.start_mode == "scaffold" and scaffold_run.settings["scaffold_smiles"] == "c1ccccc1"
         run, job = await svc.start(users["alice"], GenerationRequest(pid, csid, "seed", seed_smiles="CCO", count=10, rounds=2), idempotency_key="k")
         run2, job2 = await svc.start(users["alice"], GenerationRequest(pid, csid, "seed", seed_smiles="CCO", count=10, rounds=2), idempotency_key="k")
         assert job.id == job2.id and run.id == run2.id and job.queue == "cpu"
@@ -251,14 +254,30 @@ async def test_generation_service_validates_and_handoff_flips_failed_rules(users
             await svc.seed_from_failed(users["alice"], pid, run.seed_molecule_id, csid, {"mol_weight": 100.0, "logp": 1.0})
 
 
+def test_scaffold_generator_never_returns_a_molecule_without_the_requested_core():
+    import random
+
+    from rdkit import Chem
+
+    from app.generation.generator import ScaffoldGA
+
+    core = Chem.MolFromSmiles("c1ccccc1")
+    generator = ScaffoldGA("c1ccccc1")
+    candidates = generator.generate(["c1ccccc1O", "c1ccccc1N"], 40, random.Random(17))
+    assert candidates
+    assert all(Chem.MolFromSmiles(s).HasSubstructMatch(core) for s in candidates)
+
+
 async def test_generation_job_end_to_end_with_a_fake_scorer(users, monkeypatch):
     from rdkit import Chem
 
     from app.chem import constraints as c
     from app.chem import descriptors
     from app.clients.queue import get_queue
-    from app.jobs import handlers  # noqa: F401
+    from app.jobs import handlers
     from app.jobs import handlers as H
+
+    H.register_all()
     from app.jobs.handlers import generation as G
     from app.jobs.runner import JobRunner
     from app.models.core import MoleculeLineage
@@ -389,16 +408,22 @@ def test_blender_script_is_valid_python():
 
 
 def test_a_real_blender_render_produces_a_still_and_distinct_turntable_frames(tmp_path):
-    pytest.importorskip("bpy")
     from app.render import pipeline, scene
 
+    blender = shutil.which("blender")
+    if not blender:
+        pytest.skip("Blender is installed only in the heavy/Phase-1 runtime image")
     (tmp_path / "scene.json").write_text(scene.from_smiles("c1ccccc1O").to_json())
     out = tmp_path / "out"
     out.mkdir()
-    script = Path(pipeline.SCRIPT)
-    common = [sys.executable, str(script), "--", str(tmp_path / "scene.json"), str(out), "--resolution", "128", "--samples", "4", "--frames", "4"]
-    for extra in (["--still"], ["--start", "1", "--end", "2"], ["--start", "3", "--end", "4"]):  # two batches, like the worker
-        r = subprocess.run(common + extra, capture_output=True, text=True, timeout=300)
+    settings = pipeline.RenderSettings(resolution=128, samples=4, frames=4, gpu=False)
+    commands = (
+        pipeline.blender_command(blender, tmp_path / "scene.json", out, settings, still=True),
+        pipeline.blender_command(blender, tmp_path / "scene.json", out, settings, start=1, end=2),
+        pipeline.blender_command(blender, tmp_path / "scene.json", out, settings, start=3, end=4),
+    )
+    for command in commands:  # two frame batches, like the checkpointed worker
+        r = subprocess.run(command, capture_output=True, text=True, timeout=300)
         assert r.returncode == 0, r.stderr[-400:]
     import hashlib
 

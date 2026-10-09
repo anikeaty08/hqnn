@@ -95,10 +95,6 @@ resource "aws_iam_role_policy" "worker_cpu" {
 data "aws_iam_policy_document" "worker_heavy" {
   source_policy_documents = [data.aws_iam_policy_document.api.json]
   statement {
-    actions   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]
-    resources = [aws_sqs_queue.q["heavy"].arn]
-  }
-  statement {
     actions   = ["braket:CreateQuantumTask", "braket:GetQuantumTask", "braket:CancelQuantumTask", "braket:GetDevice", "braket:SearchDevices"]
     resources = ["*"]
   }
@@ -110,6 +106,22 @@ resource "aws_iam_role" "worker_heavy" {
 resource "aws_iam_role_policy" "worker_heavy" {
   role   = aws_iam_role.worker_heavy.id
   policy = data.aws_iam_policy_document.worker_heavy.json
+}
+
+data "aws_iam_policy_document" "worker_retro" {
+  source_policy_documents = [data.aws_iam_policy_document.api.json]
+  statement {
+    actions   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]
+    resources = [aws_sqs_queue.q["retro"].arn]
+  }
+}
+resource "aws_iam_role" "worker_retro" {
+  name               = "hqnn-${var.env}-worker-retro"
+  assume_role_policy = data.aws_iam_policy_document.ecs_assume.json
+}
+resource "aws_iam_role_policy" "worker_retro" {
+  role   = aws_iam_role.worker_retro.id
+  policy = data.aws_iam_policy_document.worker_retro.json
 }
 
 # ---- ECS Fargate: the API and the cpu worker (the same image, two entrypoints) ----------------------------
@@ -133,6 +145,7 @@ locals {
     { name = "S3_BUCKET", value = aws_s3_bucket.data.bucket },
     { name = "SQS_CPU_QUEUE_URL", value = aws_sqs_queue.q["cpu"].url },
     { name = "SQS_HEAVY_QUEUE_URL", value = aws_sqs_queue.q["heavy"].url },
+    { name = "SQS_RETRO_QUEUE_URL", value = aws_sqs_queue.q["retro"].url },
     { name = "BEDROCK_MODEL_ID", value = var.bedrock_model_id },
     { name = "EMBEDDING_BACKEND", value = "bedrock" },
     { name = "OPENAI_AGENTS_DISABLE_TRACING", value = "1" },
@@ -185,11 +198,40 @@ resource "aws_ecs_task_definition" "worker_cpu" {
     user        = "10001"
     environment = concat(local.common_env, [{ name = "DB_HOST", value = local.db_host }])
     secrets     = local.db_url_secret
-    command = ["sh", "-c", "export DATABASE_URL=\"postgresql+asyncpg://$(python -c 'import json,os;d=json.loads(os.environ[\"DB_SECRET\"]);print(d[\"username\"]+\":\"+d[\"password\"])')@$DB_HOST:5432/hqnn\" && exec python -m app.worker --queue cpu"]
+    command     = ["sh", "-c", "export DATABASE_URL=\"postgresql+asyncpg://$(python -c 'import json,os;d=json.loads(os.environ[\"DB_SECRET\"]);print(d[\"username\"]+\":\"+d[\"password\"])')@$DB_HOST:5432/hqnn\" && exec python -m app.worker --queue cpu"]
+    healthCheck = { command = ["CMD", "python", "-c", "import sys; sys.exit(0 if b'app.worker' in open('/proc/1/cmdline','rb').read() else 1)"], interval = 15, timeout = 3, retries = 3, startPeriod = 60 }
     stopTimeout = 120
     logConfiguration = {
       logDriver = "awslogs"
       options   = { awslogs-group = aws_cloudwatch_log_group.worker.name, awslogs-region = var.region, awslogs-stream-prefix = "cpu" }
+    }
+  }])
+}
+
+resource "aws_ecs_task_definition" "worker_retro" {
+  family                   = "hqnn-worker-retro"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = 2048
+  memory                   = 8192
+  execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.worker_retro.arn
+  ephemeral_storage {
+    size_in_gib = 50
+  }
+  container_definitions = jsonencode([{
+    name        = "worker"
+    image       = var.retro_image
+    essential   = true
+    user        = "10001"
+    environment = concat(local.common_env, [{ name = "DB_HOST", value = local.db_host }, { name = "AIZYNTH_CONFIG", value = "/srv/aizynth/config.yml" }])
+    secrets     = local.db_url_secret
+    command     = ["sh", "-c", "test -s /srv/aizynth/config.yml && export DATABASE_URL=\"postgresql+asyncpg://$(python -c 'import json,os;d=json.loads(os.environ[\"DB_SECRET\"]);print(d[\"username\"]+\":\"+d[\"password\"])')@$DB_HOST:5432/hqnn\" && exec python -m app.worker --queue retro"]
+    healthCheck = { command = ["CMD", "python", "-c", "import sys; sys.exit(0 if b'app.worker' in open('/proc/1/cmdline','rb').read() else 1)"], interval = 15, timeout = 3, retries = 3, startPeriod = 60 }
+    stopTimeout = 120
+    logConfiguration = {
+      logDriver = "awslogs"
+      options   = { awslogs-group = aws_cloudwatch_log_group.worker.name, awslogs-region = var.region, awslogs-stream-prefix = "retro" }
     }
   }])
 }
@@ -251,6 +293,45 @@ resource "aws_appautoscaling_policy" "worker_cpu" {
       dimensions {
         name  = "QueueName"
         value = aws_sqs_queue.q["cpu"].name
+      }
+    }
+  }
+}
+
+resource "aws_ecs_service" "worker_retro" {
+  name            = "worker-retro"
+  cluster         = aws_ecs_cluster.main.id
+  task_definition = aws_ecs_task_definition.worker_retro.arn
+  desired_count   = 0
+  launch_type     = "FARGATE"
+  network_configuration {
+    subnets         = aws_subnet.private[*].id
+    security_groups = [aws_security_group.app.id]
+  }
+  lifecycle { ignore_changes = [desired_count] }
+}
+resource "aws_appautoscaling_target" "worker_retro" {
+  service_namespace  = "ecs"
+  resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.worker_retro.name}"
+  scalable_dimension = "ecs:service:DesiredCount"
+  min_capacity       = 0
+  max_capacity       = var.retro_worker_max
+}
+resource "aws_appautoscaling_policy" "worker_retro" {
+  name               = "retro-queue-depth"
+  policy_type        = "TargetTrackingScaling"
+  service_namespace  = aws_appautoscaling_target.worker_retro.service_namespace
+  resource_id        = aws_appautoscaling_target.worker_retro.resource_id
+  scalable_dimension = aws_appautoscaling_target.worker_retro.scalable_dimension
+  target_tracking_scaling_policy_configuration {
+    target_value = 2
+    customized_metric_specification {
+      metric_name = "ApproximateNumberOfMessagesVisible"
+      namespace   = "AWS/SQS"
+      statistic   = "Average"
+      dimensions {
+        name  = "QueueName"
+        value = aws_sqs_queue.q["retro"].name
       }
     }
   }

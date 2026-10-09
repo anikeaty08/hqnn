@@ -6,10 +6,11 @@ Anything slower than about two seconds is a job: batch screening, large upload v
 
 | Queue | Workers | Job kinds |
 |---|---|---|
-| `cpu` | ECS Fargate, scaled on queue depth from 0 | batch screening, validation, generation, reports, retrosynthesis, Discovery runs |
+| `cpu` | ECS Fargate, scaled on queue depth from 0 | batch screening, validation, generation, reports, Discovery runs |
+| `retro` | isolated ECS Fargate worker, scaled on queue depth from 0 | AiZynthFinder retrosynthesis (separate RDKit dependency line) |
 | `heavy` | AWS Batch on Spot EC2, scaled to 0 when idle | HQNN training, docking, Blender renders (GPU instance type) |
 
-Both run the same codebase as the API (`python -m app.worker`) and call the same services. See [`backend-architecture.png`](../diagrams/backend-architecture.png).
+All run the same codebase as the API (`python -m app.worker`) and call the same services. In Docker, API and workers share Redis-backed queues; in AWS they use SQS. The retrosynthesis worker has a separate image because AiZynthFinder pins an older RDKit line. See [`backend-architecture.png`](../diagrams/backend-architecture.png).
 
 ## Lifecycle
 

@@ -6,15 +6,17 @@ queued (the API crashed between the commit and the send)."""
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 
 from app.clients.queue import get_queue
 from app.config import get_settings
+from app.core.db import session_scope
 from app.core.errors import Conflict, Invalid, NotFound, QuotaExceeded
 from app.models.base import utcnow
 from app.models.jobs import HEAVY_KINDS, JOB_KINDS, Job
@@ -22,6 +24,7 @@ from app.realtime.events import emit
 from app.services import audit
 
 TERMINAL = ("succeeded", "failed", "cancelled")
+log = logging.getLogger(__name__)
 
 # Rough per-kind cost model for the estimate shown before any job is confirmed (cents).
 COST_MODEL = {
@@ -44,6 +47,8 @@ def estimate_cents(kind: str, payload: dict) -> int:
 
 
 def queue_for(kind: str) -> str:
+    if kind == "retrosynthesis":
+        return "retro"
     return "heavy" if kind in HEAVY_KINDS else "cpu"
 
 
@@ -79,15 +84,33 @@ class JobService:
 
     async def enqueue_after_commit(self, job: Job) -> None:
         """Send once the transaction commits, so a worker never sees a message for a row that does
-        not exist yet. If the process dies in between, `requeue_unsent` recovers the job."""
+        not exist yet. A successful send is marked on the row; `requeue_unsent` recovers jobs left
+        undispatched if this process exits between commit and send."""
         from sqlalchemy import event
 
-        body, queue = {"job_id": str(job.id), "kind": job.kind}, job.queue
+        job_id, body, queue = job.id, {"job_id": str(job.id), "kind": job.kind}, job.queue
 
         def _send(_session) -> None:
             import asyncio
 
-            asyncio.get_running_loop().create_task(get_queue().send(queue, body))
+            async def send_and_mark() -> None:
+                try:
+                    await get_queue().send(queue, body)
+                except Exception:
+                    log.exception("could not enqueue job %s on %s; recovery loop will retry", job_id, queue)
+                    return
+                try:
+                    async with session_scope() as db:
+                        await db.execute(
+                            update(Job)
+                            .where(Job.id == job_id, Job.status == "queued", Job.dispatched_at.is_(None))
+                            .values(dispatched_at=utcnow())
+                        )
+                except Exception:
+                    # The queue send may have succeeded. A duplicate is safe because claims are atomic.
+                    log.exception("job %s was sent to %s but dispatch marking failed", job_id, queue)
+
+            asyncio.get_running_loop().create_task(send_and_mark())
 
         event.listen(self.db.sync_session, "after_commit", _send, once=True)
 
@@ -164,17 +187,34 @@ class JobService:
         if job.status not in ("failed", "cancelled"):
             raise Conflict("only failed or cancelled jobs can be retried")
         job.status, job.attempts, job.error, job.finished_at, job.progress_pct = "queued", 0, None, None, 0.0
+        job.started_at, job.heartbeat_at, job.dispatched_at = None, None, None
         await audit.record(self.db, user_id, "job", job.id, "retry")
         await self.enqueue_after_commit(job)
         return job
 
-    async def requeue_unsent(self, older_than: timedelta = timedelta(minutes=5)) -> int:
+    async def requeue_unsent(
+        self,
+        older_than: timedelta = timedelta(minutes=5),
+        queue_name: str | None = None,
+    ) -> int:
         """Reaper: a job committed but never picked up (API died before the send) is sent again.
-        Safe because a worker's claim is idempotent."""
-        stale = (await self.db.execute(
-            select(Job).where(Job.status == "queued", Job.created_at < utcnow() - older_than, Job.started_at.is_(None)))).scalars().all()  # fmt: skip
+        Safe because a worker's claim is idempotent. Only rows never successfully dispatched are
+        selected, so long queue wait times do not generate duplicate jobs. Row locks coordinate
+        multiple API replicas and queue workers."""
+        cutoff = utcnow() - older_than
+        never_dispatched = and_(Job.status == "queued", Job.created_at < cutoff, Job.dispatched_at.is_(None))
+        crashed_worker = and_(
+            Job.status == "running",
+            or_(Job.heartbeat_at.is_(None), Job.heartbeat_at < cutoff),
+            or_(Job.dispatched_at.is_(None), Job.dispatched_at < cutoff),
+        )
+        query = select(Job).where(or_(never_dispatched, crashed_worker)).with_for_update(skip_locked=True)
+        if queue_name is not None:
+            query = query.where(Job.queue == queue_name)
+        stale = (await self.db.execute(query)).scalars().all()
         for j in stale:
             await get_queue().send(j.queue, {"job_id": str(j.id), "kind": j.kind})
+            j.dispatched_at = utcnow()
         return len(stale)
 
 
