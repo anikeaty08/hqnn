@@ -36,13 +36,19 @@ export function getLenis() {
   return lenisInstance;
 }
 
+/** Smooth-scroll to a selector, element or y offset. A pinned element is reached through its
+ * pin-spacer, otherwise the scroll would land partway through the pin. */
 export function scrollTo(target) {
-  if (lenisInstance) {
-    lenisInstance.scrollTo(target);
-  } else if (typeof window !== 'undefined') {
+  if (typeof window === 'undefined') return;
+  let y = target;
+  if (typeof target !== 'number') {
     const el = typeof target === 'string' ? document.querySelector(target) : target;
-    if (el) el.scrollIntoView({ behavior: 'smooth' });
+    if (!el) return;
+    const anchor = el.parentElement?.classList.contains('pin-spacer') ? el.parentElement : el;
+    y = anchor.getBoundingClientRect().top + window.scrollY;
   }
+  if (lenisInstance) lenisInstance.scrollTo(y, { duration: 1.4 });
+  else window.scrollTo({ top: y, behavior: 'smooth' });
 }
 
 export { gsap, ScrollTrigger };

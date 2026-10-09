@@ -9,7 +9,7 @@ import Footer from '../components/Footer';
 import Loader from '../components/Loader';
 import { ScrollProgress } from '../components/ui';
 import { initSmoothScroll } from '../lib/motion';
-import ProductScenes from '../components/ProductScenes';
+import Intelligence from '../components/Intelligence';
 
 export default function Home() {
   useEffect(() => {
@@ -27,7 +27,7 @@ export default function Home() {
       {/* Main content with tactile paper noise texture & curved bottom shadow */}
       <main
         id="main"
-        className="relative z-10 rounded-b-[28px] bg-paper shadow-[0_40px_80px_-40px_rgba(6,20,27,0.35)] paper-noise overflow-hidden"
+        className="relative z-10 rounded-b-[28px] bg-paper shadow-[0_40px_80px_-40px_rgba(10,16,22,0.35)] overflow-hidden"
       >
         <BrandHero />
 
@@ -40,7 +40,7 @@ export default function Home() {
         {/* Workflow Approach: Expandable accordion cards with ghost index numbers */}
         <Approach />
 
-        <ProductScenes />
+        <Intelligence />
       </main>
 
       {/* Footer */}

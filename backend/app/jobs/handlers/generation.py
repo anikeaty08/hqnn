@@ -24,7 +24,7 @@ from rdkit import Chem
 
 def make_scorer(engine=None):
     """RDKit-computed values + the production model's predictions (with confidence and domain)."""
-    from app.ml.inference import NoProductionModel
+    from app.ml.errors import NoProductionModel
     from app.services.predictions import get_engine
 
     eng = engine or get_engine("hqnn")

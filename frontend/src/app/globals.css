@@ -12,8 +12,8 @@
   }
 
   body {
-    background-color: #fafaf8;
-    color: #06141b;
+    background-color: #f3f5f7;
+    color: #0a1016;
     font-family: 'Geist', -apple-system, BlinkMacSystemFont, sans-serif;
     font-size: 17px;
     line-height: 1.6;
@@ -34,12 +34,12 @@
   }
 
   ::selection {
-    background: #06141b;
-    color: #fafaf8;
+    background: #0a1016;
+    color: #f3f5f7;
   }
 
   :focus-visible {
-    outline: 2px solid #8a8276;
+    outline: 2px solid #74808b;
     outline-offset: 3px;
     border-radius: 4px;
   }
@@ -71,11 +71,6 @@
 
 @keyframes blink {
   50% { opacity: 0; }
-}
-
-/* Subtle tactile paper film noise texture */
-.paper-noise {
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.035'/%3E%3C/svg%3E");
 }
 
 /* Curtain layout helper */

@@ -42,7 +42,7 @@ class ScreeningService:
     async def screen_chunk(self, user_id: uuid.UUID, project_id: uuid.UUID, smiles: list[str], names: list[str | None],
                            constraint_set_id: uuid.UUID | None, job_id: uuid.UUID | None) -> list[ScreenedRow]:  # fmt: skip
         """Predict a chunk in one batched model call, then store runs, values and evaluations."""
-        from app.ml.inference import NoProductionModel
+        from app.ml.errors import NoProductionModel
         from app.services.predictions import PredictionService, get_engine
 
         mols = MoleculeService(self.db)

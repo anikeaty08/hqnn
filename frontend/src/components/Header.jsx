@@ -101,7 +101,7 @@ export default function Header() {
   const menuItems = [
     { label: 'Platform', href: '#features' },
     { label: 'Workflow', href: '#approach' },
-    { label: 'Product', href: '#product' },
+    { label: 'Intelligence', href: '#intelligence' },
     { label: 'Sign in', href: '/login' },
   ];
 

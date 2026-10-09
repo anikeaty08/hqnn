@@ -8,17 +8,17 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        paper: '#fafaf8',
+        paper: '#f3f5f7',
         card: '#ffffff',
-        sand: '#efebe5',
-        stone: '#c7bdb2',
-        taupe: '#8a8276',
-        umber: '#5e574e',
+        sand: '#e3e7eb',
+        stone: '#b4bdc6',
+        taupe: '#74808b',
+        umber: '#47525c',
         ink: {
-          DEFAULT: '#06141b',
-          2: '#1c2a31',
+          DEFAULT: '#0a1016',
+          2: '#1b242c',
         },
-        entangle: '#e8322b',
+        entangle: '#5a6b7b',
       },
       fontFamily: {
         sans: ['Geist', 'system-ui', '-apple-system', 'sans-serif'],

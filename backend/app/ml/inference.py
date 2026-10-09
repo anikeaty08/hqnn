@@ -17,6 +17,7 @@ from rdkit.Chem import QED
 
 from app.ml import curation, features
 from app.ml.ensemble import predict_ensemble
+from app.ml.errors import NoProductionModel  # noqa: F401  (re-exported for callers)
 from app.ml.fit import load_artifact
 from app.ml.registry import ModelCard, Registry
 from app.ml.tasks import TASKS, Kind
@@ -55,9 +56,6 @@ class _Loaded:
     card: ModelCard
     reported: list[int]  # task indices with enough training labels
 
-
-class NoProductionModel(RuntimeError):
-    pass
 
 
 class InferenceEngine:

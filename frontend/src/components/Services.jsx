@@ -65,7 +65,7 @@ const PIN_MQ =
 const STAGES = [
   {
     name: 'Predict & Molecule Report',
-    body: 'Draw a molecule, paste a SMILES string, or upload a file. See the properties, risks, confidence, and evidence that shape the next decision.',
+    body: 'Paste a SMILES string or search a drug name. See the properties, rules, risks, confidence and evidence that shape the next decision.',
     cards: [
       {
         title: 'One Clear Scorecard',
@@ -127,33 +127,33 @@ const STAGES = [
     cards: [
       {
         title: 'Inspect the Binding Pose',
-        body: 'Review orientation, affinity, hydrogen bonds, and the residues around the pocket.',
+        body: 'AutoDock Vina poses with affinity, contacts and the residues around the pocket.',
       },
       {
         title: 'Clear 3D Views',
-        body: 'Create high-quality stills and turntable views when a pose needs to be communicated.',
+        body: 'Request a cinematic Blender render: an HD still and a turntable video.',
       },
       {
-        title: 'A Visible Decision Trail',
-        body: 'Move candidates from new to screened, shortlisted, docked, and lead without losing context.',
+        title: 'The Discovery Board',
+        body: 'Drag candidates from new to screened, shortlisted, docked and lead, with every move recorded.',
       },
     ],
   },
   {
-    name: 'Discovery Workspace',
-    body: 'Coordinate longer discovery runs from one place. Repetitive work can move automatically while approvals and cost stay with the researcher.',
+    name: 'Quantum Lab',
+    body: 'Configure a circuit, preview it, and train it on a simulator, a noisy simulator or real hardware, always beside a classical baseline.',
     cards: [
       {
-        title: 'Compare Experiments',
-        body: 'Run controlled variations and keep the results organized for review.',
+        title: 'Circuit Preview',
+        body: 'Pick the feature map, qubit count, depth and entanglement, and see the circuit before it trains.',
       },
       {
-        title: 'Guided Discovery Runs',
-        body: 'State the goal, review the proposed plan, and approve expensive steps before they run.',
+        title: 'Classical Baseline, Always',
+        body: 'Every run trains its classical twin too, so the comparison is like for like.',
       },
       {
-        title: 'Ask in Context',
-        body: 'Discuss the molecule, result, chart, or target already open on screen.',
+        title: 'Sweeps & Promotion',
+        body: 'Sweep a parameter for an ablation study, and promote a model only when it beats production.',
       },
     ],
   },
@@ -192,9 +192,15 @@ export default function Services() {
         },
       });
 
+      // the first heading flips in as the section arrives; each later one as its panel wipes up
+      gsap.from(panels[0].querySelectorAll('[data-char]'), {
+        yPercent: 90, rotateX: -95, opacity: 0, transformOrigin: '50% 100%', duration: 1.3, ease: 'expo.out', stagger: 0.028,
+        scrollTrigger: { trigger: root.current, start: 'top 70%', once: true },
+      });
       panels.slice(1).forEach((p, i) => {
         tl.to(p, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1 }, i)
           .from(p.querySelector('[data-curtain-inner]'), { yPercent: 18, duration: 1 }, i)
+          .from(p.querySelectorAll('[data-char]'), { yPercent: 90, rotateX: -95, opacity: 0, transformOrigin: '50% 100%', duration: 0.5, stagger: 0.02, ease: 'power3.out' }, i + 0.35)
           .to(
             panels[i].querySelector('[data-curtain-inner]'),
             { scale: 0.92, opacity: 0.35, duration: 1 },
@@ -232,7 +238,7 @@ export default function Services() {
                 <FlipChars
                   as="h3"
                   text={s.name}
-                  onScroll
+                  manual
                   className="mt-6 font-serif text-[clamp(3rem,7vw,7rem)] leading-[0.95] tracking-[-0.02em]"
                 />
                 <p

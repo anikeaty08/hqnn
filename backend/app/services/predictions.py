@@ -19,6 +19,7 @@ from app.chem import constraints as cons
 from app.chem import descriptors, similarity
 from app.config import get_settings
 from app.core.errors import Conflict
+from app.ml.errors import NoProductionModel
 from app.ml.tasks import TASK_BY_KEY
 from app.models.base import utcnow
 from app.models.ml import Dataset, DatasetLabel, MLModel, PredictionRun, PredictionValue, Property
@@ -52,11 +53,19 @@ class Report:
 MODEL_NAMES = {"quantum": "hqnn", "classical": "hqnn-classical"}  # registry names of the two ensembles
 
 
+class _NoRuntimeEngine:
+    def predict(self, smiles: list[str]):
+        raise NoProductionModel("the ML runtime is not installed in this image")
+
+
 @lru_cache
 def get_engine(registry_name: str = "hqnn"):
     """A production inference engine, loaded lazily (it raises NoProductionModel until a model has
     been promoted). The quantum model and its classical twin are separate registry entries."""
-    from app.ml.inference import InferenceEngine
+    try:
+        from app.ml.inference import InferenceEngine
+    except ImportError:  # lean API image without the `ml` extra: RDKit-computed values only
+        return _NoRuntimeEngine()
 
     root = Path(get_settings().local_storage_dir) / "models"
     return InferenceEngine(root, registry_name)
@@ -73,8 +82,6 @@ class PredictionService:
         return get_engine(MODEL_NAMES[which])
 
     def _predict(self, smiles: str, which: str = "quantum"):
-        from app.ml.inference import NoProductionModel
-
         eng = self._engine_for(which)
         if eng is None:
             return None
