@@ -1,0 +1,93 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html.lenis,
+  html.lenis body {
+    height: auto;
+  }
+  .lenis-smooth {
+    scroll-behavior: auto !important;
+  }
+
+  body {
+    background-color: #fafaf8;
+    color: #06141b;
+    font-family: 'Geist', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 17px;
+    line-height: 1.6;
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* Pointing hand on everything interactive */
+  a[href],
+  button:not(:disabled),
+  [role='button'],
+  [role='radio'],
+  [role='tab'],
+  label[for],
+  summary {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: #06141b;
+    color: #fafaf8;
+  }
+
+  :focus-visible {
+    outline: 2px solid #8a8276;
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+}
+
+@layer components {
+  .container-x {
+    @apply mx-auto w-full max-w-[1440px] px-5 md:px-10 xl:px-[120px];
+  }
+
+  .caption {
+    @apply font-sans text-[13px] font-medium uppercase tracking-[0.08em];
+  }
+
+  .caret {
+    display: inline-block;
+    width: 2px;
+    height: 0.8em;
+    margin-left: 0.06em;
+    background: currentColor;
+    vertical-align: -0.04em;
+    animation: blink 1s steps(1) infinite;
+  }
+
+  .spaced {
+    @apply font-serif font-normal leading-[0.95] tracking-[0.12em] md:tracking-[0.3em];
+  }
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}
+
+/* Subtle tactile paper film noise texture */
+.paper-noise {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.035'/%3E%3C/svg%3E");
+}
+
+/* Curtain layout helper */
+@media (min-width: 1024px) and (min-height: 640px) {
+  .curtain-pinned {
+    height: 100svh;
+    overflow: hidden;
+  }
+  .curtain-panel {
+    position: absolute;
+    inset: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
