@@ -18,15 +18,15 @@ const PILLAR_TONES = ['bg-card text-ink', 'bg-ink text-paper', 'bg-sand text-ink
 const PILLARS = [
   {
     title: 'Predict',
-    body: 'Draw a molecule, paste SMILES, or upload a file. Get a full Molecule Report: 100+ endpoints, BOILED-Egg plot, ADMET panel, atom-level heatmap, and quantum vs classical side by side.',
+    body: 'Paste a SMILES string or search a drug by name. The Molecule Report puts predictions, confidence, exact RDKit values, measured evidence, and the nearest approved drugs on one page.',
   },
   {
-    title: 'Design',
-    body: 'Generative Studio: a design pipeline, not a button. Start from scratch, seed molecules, or scaffolds; set hard/soft constraints; and watch generation run through a live 4-stage funnel.',
+    title: 'Constrain',
+    body: 'Say what good looks like. Hard limits and soft preferences live in one reusable constraint set, and every failed rule comes back with a plain-language reason.',
   },
   {
-    title: 'Dock & Inspect',
-    body: 'Inspect binding poses, important contacts, and clear 3D views before moving a candidate forward.',
+    title: 'Compare',
+    body: 'Every prediction can run on the hybrid quantum model, a classical baseline, or both side by side, so the research question stays at the centre of each decision.',
   },
 ];
 
@@ -129,19 +129,19 @@ export function Statement() {
 const STEPS = [
   {
     title: 'Bring a Molecule',
-    body: 'Draw a structure, paste a SMILES string, or upload a library. EntangleBio checks the input and keeps the source attached to every result.',
+    body: 'Paste a SMILES string, search by name, or upload a library. EntangleBio standardises the structure and keeps the source attached to every result.',
   },
   {
     title: 'Define What Good Looks Like',
     body: 'Set the properties that matter, separate hard limits from preferences, and make the trade-offs visible before screening begins.',
   },
   {
-    title: 'Compare Candidates',
-    body: 'Review predictions, confidence, constraints, and supporting evidence in one consistent report, then shortlist the candidates worth deeper work.',
+    title: 'Read the Report',
+    body: 'Review predictions, confidence, the constraint breakdown, and supporting evidence in one consistent report, then re-run any past configuration in a click.',
   },
   {
-    title: 'Inspect and Decide',
-    body: 'Move promising candidates into 3D, examine the pose and key contacts, and advance the lead with its full decision trail intact.',
+    title: 'Train and Promote',
+    body: 'Configure a circuit in Quantum Lab, train it beside its classical baseline, and promote a model only when it beats the one in production.',
   },
 ];
 
@@ -181,7 +181,7 @@ export function Approach() {
             </Reveal>
             <FlipChars
               as="h2"
-              text="From molecule to informed lead."
+              text="From molecule to informed decision."
               onScroll
               className="mt-6 font-serif text-[clamp(2.4rem,4vw,3.8rem)] font-normal leading-[1.05] tracking-[-0.015em] text-ink"
             />

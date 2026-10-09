@@ -86,54 +86,56 @@ export function FlipText({ text, className = '', stagger = 14 }) {
   );
 }
 
-export function FlipChars({ text, as: Tag = 'h1', className = '', delay = 0, scrub = false, onScroll = false }) {
+/**
+ * Large title split into characters. Characters flip into place (3D) on load, or once when the
+ * title scrolls into view with `onScroll`; each character flips over again when the pointer touches it.
+ */
+export function FlipChars({ text, as: Tag = 'h1', className = '', delay = 0, onScroll = false, manual = false }) {
   const ref = useRef(null);
 
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     const chars = el.querySelectorAll('[data-char]');
     const ctx = gsap.context(() => {
+      if (manual) return; // a parent timeline animates the characters
       const intro = {
         yPercent: 90,
         rotateX: -95,
         opacity: 0,
         transformOrigin: '50% 100%',
-        duration: 1.2,
+        duration: 1.3,
         ease: 'expo.out',
-        stagger: 0.024,
+        stagger: 0.028,
         delay,
       };
-      if (onScroll) {
-        gsap.from(chars, { ...intro, scrollTrigger: { trigger: el, start: 'top bottom-=60' } });
-      } else {
-        gsap.from(chars, intro);
-      }
+      if (onScroll) gsap.from(chars, { ...intro, scrollTrigger: { trigger: el, start: 'top bottom-=60', once: true } });
+      else gsap.from(chars, intro);
     }, el);
 
     const flip = (e) => {
       const c = e.target.closest('[data-char]');
       if (!c || gsap.isTweening(c)) return;
-      gsap.fromTo(c, { rotateX: 0 }, { rotateX: 360, duration: 0.85, ease: 'power3.inOut', transformOrigin: '50% 55%' });
+      gsap.fromTo(c, { rotateX: 0 }, { rotateX: 360, duration: 0.9, ease: 'power3.inOut', transformOrigin: '50% 55%' });
     };
     el.addEventListener('mouseover', flip);
     return () => {
       el.removeEventListener('mouseover', flip);
       ctx.revert();
     };
-  }, [delay, onScroll]);
+  }, [delay, onScroll, manual]);
 
   const words = text.split(' ');
   return (
     <Tag ref={ref} className={className} aria-label={text}>
       {words.map((w, wi) => (
-        <span key={wi} className="inline-block whitespace-nowrap [perspective:900px]">
+        <span key={wi} aria-hidden="true" className="inline-block whitespace-nowrap [perspective:900px]">
           {[...w].map((c, ci) => (
             <span key={ci} data-char className="inline-block will-change-transform">
               {c}
             </span>
           ))}
-          {wi < words.length - 1 && <span>&nbsp;</span>}
+          {wi < words.length - 1 && <span className="inline-block">&nbsp;</span>}
         </span>
       ))}
     </Tag>
@@ -143,7 +145,7 @@ export function FlipChars({ text, as: Tag = 'h1', className = '', delay = 0, scr
 export function Reveal({ as: Tag = 'div', delay = 0, y = 30, className = '', children, ...rest }) {
   const ref = useRef(null);
   useLayoutEffect(() => {
-    if (!ref.current) return;
+    if (!ref.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     const ctx = gsap.context(() => {
       gsap.from(ref.current, {
         y,
@@ -151,7 +153,7 @@ export function Reveal({ as: Tag = 'div', delay = 0, y = 30, className = '', chi
         duration: 1.1,
         ease: 'expo.out',
         delay: delay / 1000,
-        scrollTrigger: { trigger: ref.current, start: 'top 90%' },
+        scrollTrigger: { trigger: ref.current, start: 'top 90%', once: true },
       });
     }, ref);
     return () => ctx.revert();
@@ -164,30 +166,29 @@ export function Reveal({ as: Tag = 'div', delay = 0, y = 30, className = '', chi
   );
 }
 
+/** A large statement whose lines rise into place once, as the paragraph enters view. */
 export function ScrubWords({ text, as: Tag = 'p', className = '' }) {
   const ref = useRef(null);
   useLayoutEffect(() => {
-    if (!ref.current) return;
+    if (!ref.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     const ctx = gsap.context(() => {
-      gsap.fromTo(
-        ref.current.querySelectorAll('[data-word]'),
-        { color: 'rgba(6,20,27,0.18)' },
-        {
-          color: 'rgba(6,20,27,1)',
-          stagger: 0.08,
-          ease: 'none',
-          scrollTrigger: { trigger: ref.current, start: 'top 78%', end: 'bottom 45%', scrub: true },
-        }
-      );
+      gsap.from(ref.current.querySelectorAll('[data-word-inner]'), {
+        yPercent: 110,
+        duration: 1,
+        ease: 'expo.out',
+        stagger: 0.012,
+        scrollTrigger: { trigger: ref.current, start: 'top 82%', once: true },
+      });
     }, ref);
     return () => ctx.revert();
   }, []);
 
   return (
     <Tag ref={ref} className={className}>
+      <span className="sr-only">{text}</span>
       {text.split(' ').map((w, i) => (
-        <span key={i} data-word>
-          {w}{' '}
+        <span key={i} aria-hidden="true" className="inline-block overflow-hidden pb-[0.1em] align-bottom">
+          <span data-word-inner className="inline-block">{w}</span>&nbsp;
         </span>
       ))}
     </Tag>
@@ -222,14 +223,15 @@ export function TypedWord({ words, delay = 0, className = '' }) {
     setTyping(true);
     timer = setTimeout(() => type(words[0], 1), delay * 1000);
     return () => clearTimeout(timer);
-  }, [words, delay]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [words.join('|'), delay]);
 
   return (
     <span className={className}>
       {text.endsWith('.') ? (
         <>
           {text.slice(0, -1)}
-          <span className="text-entangle">.</span>
+          <span className="text-taupe">.</span>
         </>
       ) : (
         text || '\u200b'

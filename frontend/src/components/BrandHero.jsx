@@ -1,104 +1,102 @@
 'use client';
 
-import React, { useLayoutEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { FlipChars, Scramble, TypedWord } from './fx';
+import { FlipChars, TypedWord } from './fx';
 import { Button, Chevron } from './ui';
 import { scrollTo } from '../lib/motion';
-import MoleculeLineArt from './MoleculeLineArt';
+import { HERO_MOLECULES } from '../lib/heroMolecules';
+
+const HeroMolecules3D = dynamic(() => import('./HeroMolecules3D'), { ssr: false });
 
 if (typeof window !== 'undefined') gsap.registerPlugin(ScrollTrigger);
 
-const HERO_PIN = '+=90%';
+const INTRO = 1.7;
 
-const PRODUCT_LOOP = [
-  'Molecule reports',
-  'Batch screening',
-  'Generative design',
-  'Docking & 3D',
-  'Human-guided discovery',
-];
-
-function HeroFoot() {
-  const loop = [...PRODUCT_LOOP, ...PRODUCT_LOOP];
+function MoleculeCaption({ index }) {
+  const ref = useRef(null);
+  const m = HERO_MOLECULES[index];
+  useLayoutEffect(() => {
+    if (!ref.current) return;
+    gsap.fromTo(ref.current.children, { y: 14, opacity: 0 }, { y: 0, opacity: 1, duration: 0.9, ease: 'expo.out', stagger: 0.06, delay: 0.9 });
+  }, [index]);
   return (
-    <div data-hero-in className="container-x pointer-events-auto relative flex items-center gap-6 pb-8">
-      <p className="caption hidden shrink-0 text-[11px] text-taupe lg:block">ONE CONNECTED WORKSPACE</p>
-      <div className="relative min-w-0 flex-1 overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_12%,black_88%,transparent)]">
-        <ul className="flex w-max animate-marquee items-center gap-16 py-3 hover:[animation-play-state:paused]" aria-label="Platform capabilities">
-          {loop.map((item, index) => (
-            <li key={`${item}-${index}`} aria-hidden={index >= PRODUCT_LOOP.length} className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-taupe transition-colors hover:text-ink">
-              <Scramble text={item} />
-            </li>
-          ))}
-        </ul>
+    <div ref={ref} className="pointer-events-none flex items-end gap-6">
+      <div>
+        <p className="caption text-[10px] text-taupe">
+          {String(index + 1).padStart(2, '0')} / {String(HERO_MOLECULES.length).padStart(2, '0')}
+        </p>
+        <p className="mt-2 font-serif text-[1.65rem] leading-none text-ink">{m.name}</p>
       </div>
-      <a href="#manifesto" onClick={(event) => { event.preventDefault(); scrollTo('#manifesto'); }} aria-label="Scroll to the next section" className="group relative hidden h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-stone text-taupe transition-colors hover:border-ink hover:bg-ink hover:text-paper sm:flex">
-        <Chevron className="h-3 w-3 rotate-90 transition-transform duration-500 ease-snap group-hover:translate-y-8" />
-        <Chevron className="absolute h-3 w-3 -translate-y-8 rotate-90 transition-transform duration-500 ease-snap group-hover:translate-y-0" />
-      </a>
+      <p className="pb-0.5 font-mono text-[11px] text-taupe">
+        {m.formula} · {m.mw} g/mol
+      </p>
     </div>
   );
 }
 
 export default function BrandHero() {
   const root = useRef(null);
-  const mark = useRef(null);
+  const [mol, setMol] = useState(0);
 
   useLayoutEffect(() => {
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduced) return undefined;
-
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     const ctx = gsap.context(() => {
-      gsap.from('[data-hero-in]', { y: 28, opacity: 0, duration: 1.2, ease: 'expo.out', stagger: 0.1, delay: 1.75 });
-      gsap.from(mark.current, { scale: 0.7, opacity: 0, rotateY: -18, duration: 1.8, delay: 1.45, ease: 'expo.out', transformOrigin: '50% 50%' });
-
-      gsap.timeline({ scrollTrigger: { trigger: root.current, start: 'top top', end: HERO_PIN, pin: true, scrub: 0.8, anticipatePin: 1 } })
-        .to('[data-hero-copy]', { y: -80, opacity: 0, ease: 'none' }, 0.2)
-        .to(mark.current, { scale: 1.45, rotateZ: 7, opacity: 0, filter: 'blur(12px)', ease: 'none' }, 0);
+      gsap.from('[data-hero-in]', { y: 28, opacity: 0, duration: 1.2, ease: 'expo.out', stagger: 0.1, delay: INTRO + 0.15 });
+      gsap.to('[data-hero-copy]', {
+        y: -70,
+        opacity: 0,
+        ease: 'none',
+        scrollTrigger: { trigger: root.current, start: 'top top', end: 'bottom 20%', scrub: 0.6 },
+      });
     }, root);
-
-    const xTo = gsap.quickTo(mark.current, 'x', { duration: 0.9, ease: 'power3.out' });
-    const yTo = gsap.quickTo(mark.current, 'y', { duration: 0.9, ease: 'power3.out' });
-    const onMove = (event) => {
-      const rect = root.current.getBoundingClientRect();
-      xTo(((event.clientX - rect.left) / rect.width - 0.5) * 22);
-      yTo(((event.clientY - rect.top) / rect.height - 0.5) * 16);
-    };
-    root.current.addEventListener('pointermove', onMove);
-    return () => {
-      root.current?.removeEventListener('pointermove', onMove);
-      ctx.revert();
-    };
+    return () => ctx.revert();
   }, []);
 
   return (
-    <section id="top" ref={root} className="relative flex h-[100svh] min-h-[620px] flex-col overflow-hidden bg-paper">
-      <div ref={mark} data-hero-mark className="pointer-events-auto absolute right-[-10vw] top-[10vh] z-0 w-[min(88vw,720px)] select-none text-ink [perspective:1000px] sm:right-[1vw] sm:top-[12vh] lg:right-[2vw] lg:top-1/2 lg:-translate-y-1/2">
-        <MoleculeLineArt delay={1.35} className="h-auto w-full drop-shadow-[0_28px_40px_rgba(6,20,27,0.08)]" />
-      </div>
+    <section id="top" ref={root} className="relative flex h-[100svh] min-h-[640px] flex-col overflow-hidden bg-paper">
+      <HeroMolecules3D scrollEnd="bottom top" introDelay={INTRO} onChange={setMol} />
 
-      <div data-hero-copy className="container-x pointer-events-none relative z-10 grid flex-1 items-end pb-10 pt-[42vh] lg:grid-cols-12 lg:items-center lg:pt-28">
-        <div className="lg:col-span-6">
+      <div data-hero-copy className="container-x pointer-events-none relative z-10 flex flex-1 items-end pb-16 pt-[46vh] lg:items-center lg:pb-0 lg:pt-20">
+        <div className="max-w-[640px]">
           <p data-hero-in className="caption mb-8 flex items-center gap-3 text-taupe">
             <span className="h-px w-8 bg-stone" />
-            <Scramble text="MOLECULE INTELLIGENCE · FROM IDEA TO EVIDENCE" />
+            Hybrid quantum drug discovery
           </p>
-          <h1 className="pointer-events-auto font-serif text-[clamp(2.45rem,5vw,4.85rem)] leading-[1.02] tracking-[-0.02em] text-ink">
-            <FlipChars as="span" text="Discover better molecules with" delay={1.55} className="block" />
-            <TypedWord words={['context.', 'confidence.', 'control.']} delay={2.6} className="block min-h-[1.04em] text-taupe" />
+          <h1 className="pointer-events-auto font-serif text-[clamp(2.6rem,5.2vw,5rem)] leading-[1.02] tracking-[-0.02em] text-ink">
+            <FlipChars as="span" text="Discover better molecules with" delay={INTRO} className="block" />
+            <TypedWord words={['context.', 'confidence.', 'control.']} delay={INTRO + 1.1} className="block min-h-[1.04em] text-taupe" />
           </h1>
-          <p data-hero-in className="mt-8 max-w-md text-[17px] leading-relaxed text-ink/75 lg:text-lg">
-            Predict, design, dock, and decide in one connected discovery workspace.
+          <p data-hero-in className="mt-8 max-w-md text-[17px] leading-relaxed text-ink/70 lg:text-lg">
+            Predict, design, dock and decide in one connected workspace, with a quantum model and its classical twin side by side.
           </p>
           <div data-hero-in className="pointer-events-auto mt-10 flex flex-wrap items-center gap-4">
             <Button href="/login">Enter workspace</Button>
-            <Button href="#features" variant="outline" onClick={(event) => { event.preventDefault(); scrollTo('#features'); }}>Explore platform</Button>
+            <Button href="#features" variant="outline" onClick={(e) => { e.preventDefault(); scrollTo('#features'); }}>
+              Explore the platform
+            </Button>
           </div>
         </div>
       </div>
-      <div data-hero-copy className="relative z-10"><HeroFoot /></div>
+
+      <div data-hero-copy className="container-x relative z-10 flex items-end justify-between pb-8">
+        <div data-hero-in className="hidden lg:block">
+          <MoleculeCaption index={mol} />
+        </div>
+        <p data-hero-in className="caption hidden text-[10px] text-taupe lg:block">Drag to rotate · click to change</p>
+        <a
+          data-hero-in
+          href="#manifesto"
+          onClick={(e) => { e.preventDefault(); scrollTo('#manifesto'); }}
+          aria-label="Scroll to the next section"
+          className="group pointer-events-auto relative ml-auto flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border border-stone text-taupe transition-colors hover:border-ink hover:bg-ink hover:text-paper lg:ml-0"
+        >
+          <Chevron className="h-3 w-3 rotate-90 transition-transform duration-500 ease-snap group-hover:translate-y-8" />
+          <Chevron className="absolute h-3 w-3 -translate-y-8 rotate-90 transition-transform duration-500 ease-snap group-hover:translate-y-0" />
+        </a>
+      </div>
     </section>
   );
 }
