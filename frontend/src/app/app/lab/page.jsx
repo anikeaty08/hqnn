@@ -128,6 +128,7 @@ function Config({ projectId, editable }) {
         body={hardware ? 'This trains on quantum hardware and costs money. The run waits for your explicit approval before anything is sent.' : 'This trains the quantum model and its classical baseline together.'}
         confirmLabel={hardware ? 'Create run' : 'Run experiment'}
         loading={startState.loading}
+        error={startState.error}
         onConfirm={start}
         onClose={() => setConfirm(false)}
       />

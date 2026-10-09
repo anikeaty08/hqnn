@@ -92,9 +92,16 @@ function Propose({ project, onStarted }) {
   const [budget, setBudget] = useState(500);
   const [playbook, setPlaybook] = useState('');
   const [cs, setCs] = useState('');
+  const [extra, setExtra] = useState({ smiles: '', upload_id: '', seed_smiles: '', scaffold_smiles: '', pdb_id: '', property: '', query: '' });
   const [plan, setPlan] = useState(null);
   const [dropped, setDropped] = useState([]);
-  const [propose, pState] = useAction(() => api('/agent/runs', { method: 'POST', body: { project_id: project.id, goal: goal.trim(), budget_cents: Number(budget), playbook: playbook || null, constraint_set_id: cs || null } }), { onSuccess: (p) => { setPlan(p); setDropped([]); } });
+  useEffect(() => {
+    if (!cs && presets.data?.length) setCs(presets.data[0].id);
+  }, [presets.data, cs]);
+  const board = useApi(`/projects/${project.id}/board`, [project.id]);
+  const boardSmiles = board.data ? Object.values(board.data.columns).flat().map((m) => m.smiles) : [];
+  const params = Object.fromEntries(Object.entries(extra).filter(([, v]) => v.trim()).map(([k, v]) => [k, k === 'smiles' ? v.split(/\s+/).filter(Boolean) : v.trim()]));
+  const [propose, pState] = useAction(() => api('/agent/runs', { method: 'POST', body: { project_id: project.id, goal: goal.trim(), budget_cents: Number(budget), playbook: playbook || null, constraint_set_id: cs || null, params } }), { onSuccess: (p) => { setPlan(p); setDropped([]); } });
   const [approve, aState] = useAction(() => api(`/agent/runs/${plan.run_id}/approve`, { method: 'POST', body: { drop_steps: dropped } }), { onSuccess: () => { toast('Plan approved. The campaign is running.'); onStarted(plan.run_id); } });
   const cost = plan ? plan.steps.filter((s) => !dropped.includes(s.n)).reduce((a, s) => a + s.est_cents, 0) : 0;
   return (
@@ -108,6 +115,21 @@ function Propose({ project, onStarted }) {
             <Field label="Playbook"><Select value={playbook} onChange={(e) => setPlaybook(e.target.value)}>{Object.entries(PLAYBOOKS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
           </div>
           <Field label="Constraint set"><Select value={cs} onChange={(e) => setCs(e.target.value)}><option value="">None</option>{presets.data?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></Field>
+          <details className="group rounded-xl border border-ink/10 px-4 py-3 open:bg-paper/60">
+            <summary className="caption cursor-pointer list-none text-[10.5px] text-taupe group-open:text-ink">Playbook parameters (optional)</summary>
+            <div className="mt-4 space-y-3">
+              <Field label="Molecules (SMILES, one per line)" hint="Used by Screen and Explain.">
+                <Textarea mono value={extra.smiles} onChange={(e) => setExtra((x) => ({ ...x, smiles: e.target.value }))} placeholder="CC(=O)Oc1ccccc1C(=O)O" className="min-h-[72px]" />
+                <button type="button" disabled={!boardSmiles.length} onClick={() => setExtra((x) => ({ ...x, smiles: boardSmiles.join('\n') }))} className="mt-2 font-mono text-[11px] text-taupe underline underline-offset-4 hover:text-ink disabled:no-underline disabled:opacity-50">Use the {boardSmiles.length} molecule{boardSmiles.length === 1 ? '' : 's'} on this project's board</button>
+              </Field>
+              <Field label="Upload id" hint="Screen a validated upload instead."><Input mono value={extra.upload_id} onChange={(e) => setExtra((x) => ({ ...x, upload_id: e.target.value }))} /></Field>
+              <Field label="Scaffold SMILES" hint="Optimise while keeping this core."><Input mono value={extra.scaffold_smiles} onChange={(e) => setExtra((x) => ({ ...x, scaffold_smiles: e.target.value }))} /></Field>
+              <Field label="Seed SMILES" hint="Used by Optimise."><Input mono value={extra.seed_smiles} onChange={(e) => setExtra((x) => ({ ...x, seed_smiles: e.target.value }))} placeholder="CC(=O)Oc1ccccc1C(=O)O" /></Field>
+              <Field label="PDB ID" hint="Used by Dock."><Input mono maxLength={4} value={extra.pdb_id} onChange={(e) => setExtra((x) => ({ ...x, pdb_id: e.target.value.toUpperCase() }))} placeholder="4IVT" /></Field>
+              <Field label="Property" hint="Used by Explain and Optimise."><Input value={extra.property} onChange={(e) => setExtra((x) => ({ ...x, property: e.target.value }))} placeholder="herg" /></Field>
+              <Field label="Literature query"><Input value={extra.query} onChange={(e) => setExtra((x) => ({ ...x, query: e.target.value }))} placeholder="BACE1 inhibitors blood-brain barrier" /></Field>
+            </div>
+          </details>
           <ErrorNote error={pState.error} />
           <Btn type="submit" loading={pState.loading} disabled={!canEdit(project) || goal.trim().length < 3} className="w-full">Propose a plan</Btn>
           <p className="text-[12px] leading-relaxed text-taupe">The planner chooses from known playbooks and returns a plan. It does not act until you approve it.</p>

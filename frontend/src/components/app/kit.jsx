@@ -455,7 +455,7 @@ export function Dialog({ open, onClose, title, children, actions }) {
   );
 }
 
-export function Confirm({ open, title, body, confirmLabel = 'Confirm', danger, loading, onConfirm, onClose }) {
+export function Confirm({ open, title, body, confirmLabel = 'Confirm', danger, loading, error, onConfirm, onClose }) {
   return (
     <Dialog
       open={open}
@@ -469,6 +469,7 @@ export function Confirm({ open, title, body, confirmLabel = 'Confirm', danger, l
       }
     >
       <p className="text-[15px] leading-relaxed text-ink/75">{body}</p>
+      {error && <div className="mt-4"><ErrorNote error={error} /></div>}
     </Dialog>
   );
 }

@@ -12,6 +12,7 @@ import { Icon } from '../../../components/app/icons';
 import { useWorkspace } from '../../../components/app/workspace';
 
 const STAGES = ['new', 'screened', 'shortlisted', 'docked', 'lead'];
+const SHORT = { new: 'new', screened: 'screen', shortlisted: 'short', docked: 'dock', lead: 'lead' };
 
 function Funnel({ projectId }) {
   const board = useApi(`/projects/${projectId}/board`, [projectId]);
@@ -31,7 +32,7 @@ function Funnel({ projectId }) {
         ))}
       </div>
       <div className="mt-2.5 flex justify-between font-mono text-[10.5px] text-taupe">
-        {STAGES.map((s, i) => <span key={s} className={counts[i] ? 'text-ink' : ''}>{counts[i]} <span className="text-stone">{s.slice(0, 4)}</span></span>)}
+        {STAGES.map((s, i) => <span key={s} className={counts[i] ? 'text-ink' : ''}>{counts[i]} <span className="text-stone">{SHORT[s]}</span></span>)}
       </div>
     </div>
   );
