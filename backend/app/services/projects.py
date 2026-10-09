@@ -222,33 +222,43 @@ class ProjectService:
         q = select(Comment).where(Comment.project_id == project_id, Comment.entity_type == entity_type, Comment.entity_id == entity_id, Comment.deleted_at.is_(None)).order_by(Comment.created_at)
         return list((await self.db.execute(q)).scalars())
 
-    async def edit_comment(self, user_id: uuid.UUID, comment_id: uuid.UUID, body: str) -> Comment:
-        c = await self._comment(user_id, comment_id)
+    async def edit_comment(self, user_id: uuid.UUID, project_id: uuid.UUID, comment_id: uuid.UUID, body: str) -> Comment:
+        c = await self._comment(user_id, project_id, comment_id)
         if c.author_id != user_id:
             raise Forbidden("only the author can edit a comment")
+        if not body.strip():
+            raise Invalid("empty comment")
         await audit.record(self.db, user_id, "comment", c.id, "update", before={"body": c.body}, after={"body": body})
         c.body, c.edited_at = body.strip(), utcnow()
         return c
 
-    async def delete_comment(self, user_id: uuid.UUID, comment_id: uuid.UUID) -> None:
-        c = await self._comment(user_id, comment_id)
+    async def delete_comment(self, user_id: uuid.UUID, project_id: uuid.UUID, comment_id: uuid.UUID) -> None:
+        c = await self._comment(user_id, project_id, comment_id)
         role = await get_role(self.db, user_id, c.project_id)
         if c.author_id != user_id and ROLE_RANK.get(role or "", 0) < ROLE_RANK["owner"]:
             raise Forbidden("only the author or the owner can delete a comment")
         c.deleted_at = utcnow()
         await audit.record(self.db, user_id, "comment", c.id, "delete")
 
-    async def _comment(self, user_id, comment_id) -> Comment:
+    async def _comment(self, user_id, project_id, comment_id) -> Comment:
         c = (await self.db.execute(select(Comment).where(Comment.id == comment_id, Comment.deleted_at.is_(None)))).scalar_one_or_none()
-        if c is None or await get_role(self.db, user_id, c.project_id) is None:
+        if c is None or c.project_id != project_id or await get_role(self.db, user_id, c.project_id) is None:
             raise NotFound("comment not found")
         return c
 
     # ---- targets -------------------------------------------------------------------------
     async def create_target(self, user_id: uuid.UUID, project_id: uuid.UUID, name: str, uniprot_id: str | None, pdb_ids: list[str], notes: str | None = None) -> Target:
         await require_project(self.db, user_id, project_id, "editor")
-        t = Target(project_id=project_id, name=name.strip(), uniprot_id=uniprot_id, notes=notes)
-        t.structures = [TargetStructure(pdb_id=p.upper(), source="rcsb") for p in pdb_ids]
+        from app.clients.rcsb import valid_pdb_id
+
+        clean_name = name.strip()
+        if not clean_name:
+            raise Invalid("a target needs a name")
+        if len(pdb_ids) > 20:
+            raise Invalid("a target can have at most 20 structures")
+        structures = list(dict.fromkeys(valid_pdb_id(pdb_id) for pdb_id in pdb_ids))
+        t = Target(project_id=project_id, name=clean_name, uniprot_id=uniprot_id.strip().upper() if uniprot_id else None, notes=notes)
+        t.structures = [TargetStructure(pdb_id=pdb_id, source="rcsb") for pdb_id in structures]
         self.db.add(t)
         await self.db.flush()
         await audit.record(self.db, user_id, "target", t.id, "create", after={"name": t.name})
@@ -264,6 +274,90 @@ class ProjectService:
             raise NotFound("target not found")
         await require_project(self.db, user_id, t.project_id, "viewer")
         return t
+
+    async def target_workspace(self, user_id: uuid.UUID, project_id: uuid.UUID, target_id: uuid.UUID) -> dict:
+        """One permission-checked view of the target's structures and linked research results."""
+        from app.models.jobs import DockingRun, GenerationCandidate, GenerationRun, Job, TrainingRun
+        from app.models.core import Molecule
+        from app.services.literature import LiteratureService
+
+        target = (await self.db.execute(select(Target).where(Target.id == target_id, Target.project_id == project_id))).scalar_one_or_none()
+        if target is None:
+            raise NotFound("target not found")
+        await require_project(self.db, user_id, project_id, "viewer")
+
+        dockings = (await self.db.execute(
+            select(DockingRun, Job, Molecule)
+            .join(Job, Job.id == DockingRun.job_id)
+            .join(Molecule, Molecule.id == DockingRun.molecule_id)
+            .where(DockingRun.target_id == target_id)
+            .order_by(DockingRun.created_at.desc())
+        )).all()
+        generation_rows = (await self.db.execute(
+            select(GenerationRun, Job)
+            .join(Job, Job.id == GenerationRun.job_id)
+            .where(GenerationRun.target_id == target_id)
+            .order_by(GenerationRun.created_at.desc())
+        )).all()
+        generation_ids = [run.id for run, _ in generation_rows]
+        candidates = (await self.db.execute(
+            select(GenerationCandidate, Molecule)
+            .join(Molecule, Molecule.id == GenerationCandidate.molecule_id)
+            .where(GenerationCandidate.run_id.in_(generation_ids))
+            .order_by(GenerationCandidate.score.desc())
+        )).all() if generation_ids else []
+        by_run: dict[uuid.UUID, list[dict]] = {run_id: [] for run_id in generation_ids}
+        for candidate, molecule in candidates:
+            by_run[candidate.run_id].append({
+                "molecule_id": str(molecule.id),
+                "smiles": molecule.canonical_smiles,
+                "score": candidate.score,
+                "passed_hard": candidate.passed_hard,
+            })
+        experiments = (await self.db.execute(
+            select(TrainingRun, Job)
+            .join(Job, Job.id == TrainingRun.job_id)
+            .where(TrainingRun.target_id == target_id)
+            .order_by(TrainingRun.created_at.desc())
+        )).all()
+        query = " ".join(part for part in (target.name, target.uniprot_id) if part)
+        papers = await LiteratureService(self.db).search(query, k=10) if query else []
+        return {
+            "target": {
+                "id": str(target.id),
+                "name": target.name,
+                "uniprot_id": target.uniprot_id,
+                "notes": target.notes,
+                "structures": [{"pdb_id": s.pdb_id, "label": s.label, "source": s.source} for s in target.structures],
+            },
+            "dockings": [{
+                "run_id": str(run.id),
+                "job_id": str(job.id),
+                "status": job.status,
+                "molecule_id": str(molecule.id),
+                "smiles": molecule.canonical_smiles,
+                "pdb_id": run.pdb_id,
+                "best_score": run.best_score,
+                "contacts": run.contacts,
+            } for run, job, molecule in dockings],
+            "generations": [{
+                "run_id": str(run.id),
+                "job_id": str(job.id),
+                "status": job.status,
+                "mode": run.start_mode,
+                "candidate_count": len(by_run[run.id]),
+                "candidates": by_run[run.id][:100],
+            } for run, job in generation_rows],
+            "experiments": [{
+                "run_id": str(run.id),
+                "job_id": str(job.id),
+                "status": job.status,
+                "property": run.property_key,
+                "backend": run.backend,
+                "metrics": run.metrics,
+            } for run, job in experiments],
+            "literature": papers,
+        }
 
 
 _ = AgentRun

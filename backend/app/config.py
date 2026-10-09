@@ -20,11 +20,12 @@ class Settings(BaseSettings):
     cognito_app_client_id: str = ""
 
     storage_backend: Literal["local", "aws"] = "local"
-    queue_backend: Literal["local", "aws"] = "local"
+    queue_backend: Literal["local", "redis", "aws"] = "local"
     local_storage_dir: str = "./.data/storage"
     s3_bucket: str = "hqnn-dev"
     sqs_cpu_queue_url: str = ""
     sqs_heavy_queue_url: str = ""
+    sqs_retro_queue_url: str = ""
     presign_expiry_seconds: int = 15 * 60
     max_upload_bytes: int = 50 * 1024 * 1024
 

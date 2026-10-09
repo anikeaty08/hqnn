@@ -9,6 +9,8 @@ from typing import Annotated
 
 from fastapi import Depends, Header, Request
 from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -32,9 +34,21 @@ class CurrentUser:
 async def _upsert_user(db: AsyncSession, sub: str, email: str, name: str | None) -> User:
     user = (await db.execute(select(User).where(User.cognito_sub == sub))).scalar_one_or_none()
     if user is None:
-        user = User(cognito_sub=sub, email=email, display_name=name)
-        db.add(user)
-        await db.flush()
+        dialect = db.get_bind().dialect.name
+        insert_for = {"postgresql": pg_insert, "sqlite": sqlite_insert}.get(dialect)
+        if insert_for is not None:
+            await db.execute(
+                insert_for(User)
+                .values(cognito_sub=sub, email=email, display_name=name)
+                .on_conflict_do_nothing(index_elements=[User.cognito_sub])
+            )
+            # Two requests can bootstrap the same Cognito subject concurrently. The unique index
+            # arbitrates the insert; the losing request reads the winner instead of returning 500.
+            user = (await db.execute(select(User).where(User.cognito_sub == sub))).scalar_one()
+        else:
+            user = User(cognito_sub=sub, email=email, display_name=name)
+            db.add(user)
+            await db.flush()
     elif user.deleted_at is not None:
         raise Unauthorized("account deleted")
     return user

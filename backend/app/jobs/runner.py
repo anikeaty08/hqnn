@@ -115,7 +115,7 @@ class JobRunner:
         now = utcnow()
         async with session_scope() as db:
             res = await db.execute(
-                update(Job).where(Job.id == job_id, (Job.status == "queued") | ((Job.status == "running") & (Job.heartbeat_at < now - STALE_AFTER)))
+                update(Job).where(Job.id == job_id, (Job.status == "queued") | ((Job.status == "running") & ((Job.heartbeat_at.is_(None)) | (Job.heartbeat_at < now - STALE_AFTER))))
                 .values(status="running", attempts=Job.attempts + 1, started_at=now, heartbeat_at=now)
             )  # fmt: skip
             if res.rowcount == 0:
@@ -126,23 +126,57 @@ class JobRunner:
 
     async def _heartbeat(self, job_id: uuid.UUID, msg: Message) -> None:
         """Healthy workers keep extending the visibility timeout; a hung one stops, so the message
-        reappears and the job is retried."""
+        reappears and the job is retried. AWS Batch one-shot jobs have no queue receipt to extend."""
         while True:
             await asyncio.sleep(HEARTBEAT_SECONDS)
             async with session_scope() as db:
                 await db.execute(update(Job).where(Job.id == job_id, Job.status == "running").values(heartbeat_at=utcnow()))
-            await self.queue.extend(self.queue_name, msg, VISIBILITY)
+            if msg.receipt:
+                await self.queue.extend(self.queue_name, msg, VISIBILITY)
+
+    async def _ack(self, msg: Message) -> None:
+        if msg.receipt:
+            await self.queue.delete(self.queue_name, msg)
+
+    async def _extend(self, msg: Message, seconds: int) -> None:
+        if msg.receipt:
+            await self.queue.extend(self.queue_name, msg, seconds)
+
+    async def run_job(self, job_id: uuid.UUID) -> str:
+        """Run one AWS Batch job ID, waiting out duplicate submissions and reclaiming crashed work."""
+        msg = Message(id=f"batch-{job_id}", body={"job_id": str(job_id)}, receipt="", receive_count=1)
+        retry_number = 0
+        while True:
+            async with session_scope() as db:
+                job = (await db.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
+                if job is None or job.status not in ("queued", "running"):
+                    return "dropped"
+                active = job.status == "running" and job.heartbeat_at is not None and job.heartbeat_at >= utcnow() - STALE_AFTER
+            if active:
+                await asyncio.sleep(5)
+                continue
+
+            outcome = await self.handle(msg)
+            if outcome == "retry":
+                retry_number += 1
+                await asyncio.sleep(min(2**retry_number * 5, 60))
+                continue
+            if outcome == "dropped":
+                # Another Batch submission may have won the claim; wait for it to finish or go stale.
+                await asyncio.sleep(5)
+                continue
+            return outcome
 
     async def handle(self, msg: Message) -> str:
         """Process one message. Returns an outcome tag (useful for tests and logs)."""
         try:
             job_id = uuid.UUID(msg.body["job_id"])
         except (KeyError, ValueError):
-            await self.queue.delete(self.queue_name, msg)
+            await self._ack(msg)
             return "malformed"
         job = await self.claim(job_id)
         if job is None:  # duplicate delivery, cancelled, or already finished
-            await self.queue.delete(self.queue_name, msg)
+            await self._ack(msg)
             return "dropped"
         handler = HANDLERS.get(job.kind)
         ctx = JobContext(job.id, job.owner_id, job.kind, dict(job.payload or {}), job.project_id, self.storage, job.attempts)
@@ -153,29 +187,36 @@ class JobRunner:
             result = await handler(ctx)
             await self._finish(job.id, "succeeded", result=result or {})
             await ctx.clear_checkpoint()
-            await self.queue.delete(self.queue_name, msg)
+            await self._ack(msg)
             return "succeeded"
         except JobParked:
             async with session_scope() as db:
                 await db.execute(update(Job).where(Job.id == job.id, Job.status == "running").values(status="parked", attempts=0))
-            await self.queue.delete(self.queue_name, msg)
+            await self._ack(msg)
             return "parked"
         except JobCancelled:
             await self._finish(job.id, "cancelled")  # keeps whatever the handler already produced
-            await self.queue.delete(self.queue_name, msg)
+            await self._ack(msg)
             return "cancelled"
         except asyncio.CancelledError:
-            raise  # worker shutting down / Spot reclaim: leave the message to reappear
+            if not msg.receipt:  # a Batch retry has no SQS message to redeliver
+                async with session_scope() as db:
+                    await db.execute(
+                        update(Job).where(Job.id == job.id, Job.status == "running").values(
+                            status="queued", started_at=None, heartbeat_at=None, dispatched_at=None
+                        )
+                    )
+            raise  # queue messages reappear; Batch retries its one-shot job after Spot reclaim
         except Exception as exc:
             log.exception("job %s (%s) failed on attempt %d", job.id, job.kind, job.attempts)
             err = "".join(traceback.format_exception_only(type(exc), exc)).strip()[:2000]
             if job.attempts >= self.settings.max_attempts:
-                await self._finish(job.id, "failed", error=err)  # DLQ takes the message (maxReceiveCount)
-                await self.queue.delete(self.queue_name, msg)
+                await self._finish(job.id, "failed", error=err)
+                await self._ack(msg)
                 return "failed"
-            async with session_scope() as db:  # back to queued; the visibility timeout redelivers it
+            async with session_scope() as db:  # back to queued; the delivery mechanism retries it
                 await db.execute(update(Job).where(Job.id == job.id).values(status="queued", error=err))
-            await self.queue.extend(self.queue_name, msg, min(2 ** job.attempts * 5, 60))
+            await self._extend(msg, min(2 ** job.attempts * 5, 60))
             return "retry"
         finally:
             beat.cancel()
@@ -217,8 +258,22 @@ class JobRunner:
 
 
     async def run_forever(self, stop: asyncio.Event) -> None:
-        """Long-poll loop: one message at a time per task (scale by adding tasks)."""
+        """Long-poll loop with periodic recovery of committed-but-unsent jobs."""
+        from app.services.jobs import JobService
+
+        reap_interval = timedelta(minutes=5).total_seconds()
+        next_reap = 0.0
         while not stop.is_set():
+            now = asyncio.get_running_loop().time()
+            if now >= next_reap:
+                try:
+                    async with session_scope() as db:
+                        recovered = await JobService(db).requeue_unsent(queue_name=self.queue_name)
+                    if recovered:
+                        log.warning("requeued %d unsent jobs on %s queue", recovered, self.queue_name)
+                except Exception:
+                    log.exception("unsent-job reaper failed on %s queue", self.queue_name)
+                next_reap = now + reap_interval
             try:
                 msg = await self.queue.receive(self.queue_name, wait_seconds=20, visibility=VISIBILITY)
             except Exception:

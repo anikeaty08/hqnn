@@ -91,7 +91,12 @@ class ScreeningService:
             raise NotFound("no molecules in this project")
         results = []
         for pm in pms:
-            run = (await self.db.execute(select(PredictionRun).where(PredictionRun.molecule_id == pm.molecule_id).order_by(PredictionRun.created_at.desc()).limit(1))).scalar_one_or_none()
+            run = (await self.db.execute(
+                select(PredictionRun)
+                .where(PredictionRun.molecule_id == pm.molecule_id, PredictionRun.project_id == project_id)
+                .order_by(PredictionRun.created_at.desc())
+                .limit(1)
+            )).scalar_one_or_none()
             if run is None:
                 continue
             vals = {v.property_key: v.value for v in (await self.db.execute(select(PredictionValue).where(PredictionValue.run_id == run.id))).scalars()}

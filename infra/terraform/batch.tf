@@ -89,14 +89,19 @@ resource "aws_batch_job_queue" "heavy" {
   }
 }
 resource "aws_batch_job_definition" "heavy_worker" {
-  name = "hqnn-${var.env}-heavy-worker"
-  type = "container"
+  name                  = "hqnn-${var.env}-heavy-worker"
+  type                  = "container"
   platform_capabilities = ["EC2"]
+  parameters            = { JOB_ID = "unset" }
   retry_strategy {
     attempts = 3
     evaluate_on_exit {
       action           = "RETRY"
       on_status_reason = "Host EC2*" # Spot reclaim: retry; the job resumes from its checkpoint
+    }
+    evaluate_on_exit {
+      action       = "RETRY"
+      on_exit_code = "1" # The one-shot runner releases its claim on SIGTERM before Batch retries.
     }
     evaluate_on_exit {
       action    = "EXIT"
@@ -115,7 +120,7 @@ resource "aws_batch_job_definition" "heavy_worker" {
     ]
     environment = concat(local.common_env, [{ name = "DB_HOST", value = local.db_host }])
     secrets     = local.db_url_secret
-    command     = ["sh", "-c", "export DATABASE_URL=\"postgresql+asyncpg://$(python -c 'import json,os;d=json.loads(os.environ[\"DB_SECRET\"]);print(d[\"username\"]+\":\"+d[\"password\"])')@$DB_HOST:5432/hqnn\" && exec python -m app.worker --queue heavy"]
+    command     = ["sh", "-c", "export DATABASE_URL=\"postgresql+asyncpg://$(python -c 'import json,os;d=json.loads(os.environ[\"DB_SECRET\"]);print(d[\"username\"]+\":\"+d[\"password\"])')@$DB_HOST:5432/hqnn\" && exec python -m app.worker --queue heavy --job-id Ref::JOB_ID"]
     logConfiguration = {
       logDriver = "awslogs"
       options   = { awslogs-group = aws_cloudwatch_log_group.worker.name, awslogs-region = var.region, awslogs-stream-prefix = "heavy" }

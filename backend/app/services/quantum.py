@@ -15,9 +15,10 @@ from app.clients import braket
 from app.core.deps import require_project
 from app.core.errors import Conflict, Invalid, NotFound
 from app.ml import circuit as circ
-from app.ml.experiments import SWEEPABLE
+from app.ml.parameters import SWEEPABLE
 from app.ml.tasks import TASK_BY_KEY
 from app.models.base import utcnow
+from app.models.core import Target
 from app.models.jobs import ExperimentSweep, Job, SweepPoint, TrainingRun
 from app.realtime.events import emit
 from app.services import audit
@@ -43,6 +44,7 @@ class LabConfig:
     train_fraction: float = 1.0
     shots: int = 100
     device_arn: str | None = None
+    target_id: uuid.UUID | None = None
 
     def circuit(self) -> circ.CircuitConfig:
         return circ.CircuitConfig(self.feature_map, self.qubits, self.layers, self.entanglement, self.backend, self.noise_p,
@@ -51,6 +53,11 @@ class LabConfig:
     def validate(self) -> None:
         if self.property_key not in TASK_BY_KEY:
             raise Invalid(f"unknown property {self.property_key!r}")
+        if self.target_id is not None and not isinstance(self.target_id, uuid.UUID):
+            try:
+                self.target_id = uuid.UUID(str(self.target_id))
+            except (TypeError, ValueError) as exc:
+                raise Invalid("target_id must be a UUID") from exc
         try:
             c = self.circuit()
         except ValueError as exc:
@@ -87,15 +94,22 @@ class QuantumService:
     async def start(self, user_id: uuid.UUID, project_id: uuid.UUID, cfg: LabConfig, sweep: tuple[uuid.UUID, int] | None = None) -> tuple[TrainingRun, Job]:
         await require_project(self.db, user_id, project_id, "editor")
         cfg.validate()
-        payload = {"lab": asdict(cfg), **({"sweep_id": str(sweep[0])} if sweep else {})}
+        if cfg.target_id is not None:
+            target = (await self.db.execute(select(Target.id).where(Target.id == cfg.target_id, Target.project_id == project_id))).scalar_one_or_none()
+            if target is None:
+                raise NotFound("target not found")
+        settings = asdict(cfg)
+        if cfg.target_id is not None:
+            settings["target_id"] = str(cfg.target_id)
+        payload = {"lab": settings, **({"sweep_id": str(sweep[0])} if sweep else {})}
         hardware = cfg.backend == "real_hardware"
         if hardware:
             cfg.device_arn = cfg.device_arn or braket.DEFAULT_DEVICE
             payload["lab"]["device_arn"] = cfg.device_arn
             payload["backend"], payload["shots"] = "real_hardware", cfg.shots
         job = await JobService(self.db).create(user_id, "training", payload, project_id=project_id, defer_send=hardware)
-        run = TrainingRun(job_id=job.id, project_id=project_id, property_key=cfg.property_key, feature_map=cfg.feature_map, qubits=cfg.qubits,
-                          layers=cfg.layers, entanglement=cfg.entanglement, backend=cfg.backend, seed=cfg.seed, settings=asdict(cfg),
+        run = TrainingRun(job_id=job.id, project_id=project_id, target_id=cfg.target_id, property_key=cfg.property_key, feature_map=cfg.feature_map, qubits=cfg.qubits,
+                          layers=cfg.layers, entanglement=cfg.entanglement, backend=cfg.backend, seed=cfg.seed, settings=settings,
                           sweep_id=sweep[0] if sweep else None, sweep_point_index=sweep[1] if sweep else None)  # fmt: skip
         self.db.add(run)
         if hardware:  # same costed-action pattern as Discovery's gates: estimate, explicit click, who approved
@@ -126,7 +140,8 @@ class QuantumService:
     async def get_run(self, user_id: uuid.UUID, run_id: uuid.UUID) -> dict:
         run = await self._run(user_id, run_id)
         job = (await self.db.execute(select(Job).where(Job.id == run.job_id))).scalar_one()
-        return {"id": str(run.id), "job_id": str(job.id), "status": job.status, "progress_pct": job.progress_pct, "config": run.settings,
+        return {"id": str(run.id), "job_id": str(job.id), "target_id": str(run.target_id) if run.target_id else None,
+                "status": job.status, "progress_pct": job.progress_pct, "config": run.settings,
                 "metrics": run.metrics, "sweep_id": str(run.sweep_id) if run.sweep_id else None, "promoted_model_id": str(run.promoted_model_id) if run.promoted_model_id else None,
                 "approved_by": str(run.approved_by) if run.approved_by else None, "error": job.error}  # fmt: skip
 

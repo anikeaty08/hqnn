@@ -39,6 +39,10 @@ class CommentIn(BaseModel):
     parent_id: uuid.UUID | None = None
 
 
+class CommentPatch(BaseModel):
+    body: str = Field(min_length=1, max_length=5000)
+
+
 class TargetIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     uniprot_id: str | None = Field(default=None, max_length=20)
@@ -142,6 +146,17 @@ async def list_comments(project_id: uuid.UUID, entity_type: str, entity_id: uuid
              "edited": c.edited_at is not None} for c in await ProjectService(db).comments(user.id, project_id, entity_type, entity_id)]  # fmt: skip
 
 
+@router.patch("/{project_id}/comments/{comment_id}")
+async def edit_comment(project_id: uuid.UUID, comment_id: uuid.UUID, body: CommentPatch, user: User_, db: Db) -> dict:
+    c = await ProjectService(db).edit_comment(user.id, project_id, comment_id, body.body)
+    return {"id": str(c.id), "body": c.body, "edited": True}
+
+
+@router.delete("/{project_id}/comments/{comment_id}", status_code=204)
+async def delete_comment(project_id: uuid.UUID, comment_id: uuid.UUID, user: User_, db: Db) -> None:
+    await ProjectService(db).delete_comment(user.id, project_id, comment_id)
+
+
 @router.post("/{project_id}/targets", status_code=201)
 async def create_target(project_id: uuid.UUID, body: TargetIn, user: User_, db: Db) -> dict:
     t = await ProjectService(db).create_target(user.id, project_id, body.name, body.uniprot_id, body.pdb_ids, body.notes)
@@ -151,6 +166,11 @@ async def create_target(project_id: uuid.UUID, body: TargetIn, user: User_, db: 
 @router.get("/{project_id}/targets")
 async def targets(project_id: uuid.UUID, user: User_, db: Db) -> list[dict]:
     return [{"id": str(t.id), "name": t.name, "uniprot_id": t.uniprot_id, "structures": [s.pdb_id for s in t.structures]} for t in await ProjectService(db).targets(user.id, project_id)]
+
+
+@router.get("/{project_id}/targets/{target_id}/workspace")
+async def target_workspace(project_id: uuid.UUID, target_id: uuid.UUID, user: User_, db: Db) -> dict:
+    return await ProjectService(db).target_workspace(user.id, project_id, target_id)
 
 
 @router.post("/{project_id}/molecules", status_code=201)

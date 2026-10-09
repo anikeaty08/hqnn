@@ -13,12 +13,10 @@ from dataclasses import asdict, dataclass, field
 import numpy as np
 import pandas as pd
 
+from app.chem.elements import ORGANIC_SUBSET
 from app.ml.tasks import TASK_BY_KEY, Kind
 
 log = logging.getLogger(__name__)
-
-ORGANIC_SUBSET = frozenset({"H", "B", "C", "N", "O", "F", "Si", "P", "S", "Cl", "Se", "Br", "I"})
-
 
 @dataclass(frozen=True, slots=True)
 class CurationConfig:

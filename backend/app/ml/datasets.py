@@ -22,6 +22,7 @@ from app.ml.tasks import TASK_BY_KEY, Kind
 log = logging.getLogger(__name__)
 
 DEEPCHEM = "https://deepchemdata.s3-us-west-1.amazonaws.com/datasets"
+TDC_DATAVERSE = "https://dataverse.harvard.edu/api/access/datafile"
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +33,7 @@ class DatasetSpec:
     labels: Mapping[str, str]  # raw column -> task key
     url: str | None = None
     tdc_name: str | None = None
+    tdc_file_id: int | None = None
     transform: Callable[[pd.DataFrame], pd.DataFrame] | None = None
     # Largest tolerated disagreement between duplicate regression labels (label units).
     max_spread: float | None = 1.0
@@ -59,63 +61,154 @@ _tox21_labels = {
 }  # fmt: skip
 
 
-def _tdc(name: str, tdc_name: str, task: str, **kw) -> DatasetSpec:
-    return DatasetSpec(name, "tdc", "Drug", {"Y": task}, tdc_name=tdc_name, **kw)
+def _tdc(
+    name: str,
+    tdc_name: str,
+    file_id: int,
+    task: str,
+    *,
+    smiles_col: str = "Drug",
+    **kw,
+) -> DatasetSpec:
+    return DatasetSpec(
+        name,
+        "tdc",
+        smiles_col,
+        {"Y": task},
+        tdc_name=tdc_name,
+        tdc_file_id=file_id,
+        **kw,
+    )
 
 
 REGISTRY: dict[str, DatasetSpec] = {
     s.name: s
     for s in [
         DatasetSpec("tox21", "url", "smiles", _tox21_labels, url=f"{DEEPCHEM}/tox21.csv.gz"),
-        DatasetSpec("clintox", "url", "smiles", {"CT_TOX": "clintox"}, url=f"{DEEPCHEM}/clintox.csv.gz"),
         DatasetSpec(
-            "bace", "url", "smiles", {"Class": "bace_inhibition", "pIC50": "bace_pic50"},
-            url=f"{DEEPCHEM}/bace.csv", transform=_bace, max_spread=1.0,
+            "clintox", "url", "smiles", {"CT_TOX": "clintox"}, url=f"{DEEPCHEM}/clintox.csv.gz"
         ),
-        DatasetSpec("hiv", "url", "smiles", {"HIV_active": "hiv_inhibition"}, url=f"{DEEPCHEM}/HIV.csv"),
         DatasetSpec(
-            "esol", "url", "smiles",
+            "bace",
+            "url",
+            "smiles",
+            {"Class": "bace_inhibition", "pIC50": "bace_pic50"},
+            url=f"{DEEPCHEM}/bace.csv",
+            transform=_bace,
+            max_spread=1.0,
+        ),
+        DatasetSpec(
+            "hiv", "url", "smiles", {"HIV_active": "hiv_inhibition"}, url=f"{DEEPCHEM}/HIV.csv"
+        ),
+        DatasetSpec(
+            "esol",
+            "url",
+            "smiles",
             {"measured log solubility in mols per litre": "solubility_logs"},
             url=f"{DEEPCHEM}/delaney-processed.csv",
         ),
-        DatasetSpec("lipophilicity", "url", "smiles", {"exp": "lipophilicity_logd"}, url=f"{DEEPCHEM}/Lipophilicity.csv"),
-        DatasetSpec("freesolv", "url", "smiles", {"expt": "hydration_free_energy"}, url=f"{DEEPCHEM}/SAMPL.csv", max_spread=1.5),
-        _tdc("herg", "hERG", "herg"),
-        _tdc("ames", "AMES", "ames"),
-        _tdc("dili", "DILI", "dili"),
-        _tdc("ld50", "LD50_Zhu", "ld50", max_spread=1.0),
-        _tdc("carcinogens", "Carcinogens_Lagunin", "carcinogenicity"),
-        _tdc("skin", "Skin Reaction", "skin_reaction"),
-        _tdc("caco2", "Caco2_Wang", "caco2", max_spread=1.0),
-        _tdc("hia", "HIA_Hou", "hia"),
-        _tdc("pgp", "Pgp_Broccatelli", "pgp"),
-        _tdc("f20", "Bioavailability_Ma", "f20"),
-        _tdc("pampa", "PAMPA_NCATS", "pampa"),
-        _tdc("bbb", "BBB_Martins", "bbb"),
-        _tdc("ppb", "PPBR_AZ", "ppb", max_spread=10.0),
-        _tdc("vdss", "VDss_Lombardo", "vdss", max_spread=1.0),
-        _tdc("cyp1a2", "CYP1A2_Veith", "cyp1a2_inhibitor"),
-        _tdc("cyp2c9", "CYP2C9_Veith", "cyp2c9_inhibitor"),
-        _tdc("cyp2c19", "CYP2C19_Veith", "cyp2c19_inhibitor"),
-        _tdc("cyp2d6", "CYP2D6_Veith", "cyp2d6_inhibitor"),
-        _tdc("cyp3a4", "CYP3A4_Veith", "cyp3a4_inhibitor"),
-        _tdc("cyp2c9_sub", "CYP2C9_Substrate_CarbonMangels", "cyp2c9_substrate"),
-        _tdc("cyp2d6_sub", "CYP2D6_Substrate_CarbonMangels", "cyp2d6_substrate"),
-        _tdc("cyp3a4_sub", "CYP3A4_Substrate_CarbonMangels", "cyp3a4_substrate"),
-        _tdc("clearance_hepatocyte", "Clearance_Hepatocyte_AZ", "clearance_hepatocyte", max_spread=None),
-        _tdc("clearance_microsome", "Clearance_Microsome_AZ", "clearance_microsome", max_spread=None),
-        _tdc("half_life", "Half_Life_Obach", "half_life", max_spread=None),
         DatasetSpec(
-            "davis", "tdc_dti", "Drug", {"Y": "davis_affinity"}, tdc_name="DAVIS",
-            transform=_davis_to_pkd, max_spread=None,
+            "lipophilicity",
+            "url",
+            "smiles",
+            {"exp": "lipophilicity_logd"},
+            url=f"{DEEPCHEM}/Lipophilicity.csv",
+        ),
+        DatasetSpec(
+            "freesolv",
+            "url",
+            "smiles",
+            {"expt": "hydration_free_energy"},
+            url=f"{DEEPCHEM}/SAMPL.csv",
+            max_spread=1.5,
+        ),
+        _tdc("herg", "hERG", 4259588, "herg"),
+        _tdc("ames", "AMES", 4259564, "ames"),
+        _tdc("dili", "DILI", 4259585, "dili"),
+        _tdc("ld50", "LD50_Zhu", 4267146, "ld50", smiles_col="X", max_spread=1.0),
+        _tdc("carcinogens", "Carcinogens_Lagunin", 4259570, "carcinogenicity"),
+        _tdc("skin", "Skin Reaction", 4259609, "skin_reaction"),
+        _tdc("caco2", "Caco2_Wang", 4259569, "caco2", max_spread=1.0),
+        _tdc("hia", "HIA_Hou", 4259591, "hia"),
+        _tdc("pgp", "Pgp_Broccatelli", 4259597, "pgp"),
+        _tdc("f20", "Bioavailability_Ma", 4259567, "f20"),
+        _tdc("pampa", "PAMPA_NCATS", 6695858, "pampa"),
+        _tdc("bbb", "BBB_Martins", 4259566, "bbb"),
+        _tdc("ppb", "PPBR_AZ", 6413140, "ppb", max_spread=10.0),
+        _tdc("vdss", "VDss_Lombardo", 4267387, "vdss", smiles_col="X", max_spread=1.0),
+        _tdc("cyp1a2", "CYP1A2_Veith", 4259573, "cyp1a2_inhibitor"),
+        _tdc("cyp2c9", "CYP2C9_Veith", 4259577, "cyp2c9_inhibitor"),
+        _tdc("cyp2c19", "CYP2C19_Veith", 4259576, "cyp2c19_inhibitor"),
+        _tdc("cyp2d6", "CYP2D6_Veith", 4259580, "cyp2d6_inhibitor"),
+        _tdc("cyp3a4", "CYP3A4_Veith", 4259582, "cyp3a4_inhibitor"),
+        _tdc(
+            "cyp2c9_sub",
+            "CYP2C9_Substrate_CarbonMangels",
+            4259584,
+            "cyp2c9_substrate",
+        ),
+        _tdc(
+            "cyp2d6_sub",
+            "CYP2D6_Substrate_CarbonMangels",
+            4259578,
+            "cyp2d6_substrate",
+        ),
+        _tdc(
+            "cyp3a4_sub",
+            "CYP3A4_Substrate_CarbonMangels",
+            4259581,
+            "cyp3a4_substrate",
+        ),
+        _tdc(
+            "clearance_hepatocyte",
+            "Clearance_Hepatocyte_AZ",
+            4266187,
+            "clearance_hepatocyte",
+            smiles_col="X",
+            max_spread=None,
+        ),
+        _tdc(
+            "clearance_microsome",
+            "Clearance_Microsome_AZ",
+            4266186,
+            "clearance_microsome",
+            smiles_col="X",
+            max_spread=None,
+        ),
+        _tdc(
+            "half_life",
+            "Half_Life_Obach",
+            4266799,
+            "half_life",
+            smiles_col="X",
+            max_spread=None,
+        ),
+        DatasetSpec(
+            "davis",
+            "tdc_dti",
+            "X1",
+            {"Y": "davis_affinity"},
+            tdc_name="DAVIS",
+            tdc_file_id=5219748,
+            transform=_davis_to_pkd,
+            max_spread=None,
             notes="Drug-target pairs aggregated to the per-drug mean pKd (molecule-only model).",
         ),
         DatasetSpec(
-            "kiba", "tdc_dti", "Drug", {"Y": "kiba_affinity"}, tdc_name="KIBA", max_spread=None,
+            "kiba",
+            "tdc_dti",
+            "X1",
+            {"Y": "kiba_affinity"},
+            tdc_name="KIBA",
+            tdc_file_id=5255037,
+            max_spread=None,
             notes="Drug-target pairs aggregated to the per-drug mean KIBA score.",
         ),
         DatasetSpec(
-            "qed", "computed", "smiles", {"qed": "qed"},
+            "qed",
+            "computed",
+            "smiles",
+            {"qed": "qed"},
             notes="RDKit QED computed on the pooled molecule set; the head learns it and is "
             "checked against the exact value.",
         ),
@@ -215,27 +308,26 @@ def load_raw(
 
 
 def _load_tdc(spec: DatasetSpec, cache_dir: Path) -> tuple[pd.DataFrame, str]:
+    """Load a TDC table directly from its stable Harvard Dataverse file ID.
+
+    PyTDC's top-level package pulls in unrelated genomics and transformer dependencies and pins
+    an older RDKit. The public TDC datasets themselves are tab-separated Dataverse files, so the
+    research pipeline downloads those immutable source files directly and hashes their raw bytes.
+    """
+    if spec.tdc_file_id is None:
+        raise DatasetError(f"{spec.name}: no TDC Dataverse file ID configured")
+    dest = cache_dir / "raw" / f"tdc-{spec.name}.tab"
     try:
-        if spec.source == "tdc_dti":
-            from tdc.multi_pred import DTI
-
-            data = DTI(name=spec.tdc_name, path=str(cache_dir / "tdc"))
-        else:
-            if spec.tdc_name in ("hERG", "AMES", "DILI", "LD50_Zhu", "Carcinogens_Lagunin", "Skin Reaction"):
-                from tdc.single_pred import Tox
-
-                data = Tox(name=spec.tdc_name, path=str(cache_dir / "tdc"))
-            else:
-                from tdc.single_pred import ADME
-
-                data = ADME(name=spec.tdc_name, path=str(cache_dir / "tdc"))
-        df = data.get_data()
-    except ImportError as exc:
-        raise DatasetError("PyTDC is required for this dataset: pip install PyTDC") from exc
+        data = (
+            dest.read_bytes()
+            if dest.exists()
+            else _download(f"{TDC_DATAVERSE}/{spec.tdc_file_id}", dest)
+        )
+        return pd.read_csv(io.BytesIO(data), sep="\t"), sha256_bytes(data)
+    except DatasetError:
+        raise
     except Exception as exc:  # noqa: BLE001
-        raise DatasetError(f"{spec.name}: TDC download failed: {exc}") from exc
-    version = sha256_bytes(pd.util.hash_pandas_object(df, index=False).values.tobytes())
-    return df, version
+        raise DatasetError(f"{spec.name}: TDC data could not be read: {exc}") from exc
 
 
 def _compute_qed(smiles: list[str]) -> pd.DataFrame:

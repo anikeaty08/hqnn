@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -23,14 +24,33 @@ from app.routers import access, ai, data, health, lab, predict, projects, studio
 log = logging.getLogger("app.access")
 
 
+async def _recover_undispatched(stop: asyncio.Event) -> None:
+    """Recover jobs whose DB commit succeeded but queue send did not, across all queue types."""
+    from app.core.db import session_scope
+    from app.services.jobs import JobService
+
+    while not stop.is_set():
+        try:
+            async with session_scope() as db:
+                recovered = await JobService(db).requeue_unsent()
+            if recovered:
+                log.warning("re-dispatched %d committed jobs that had not reached a queue", recovered)
+        except Exception:
+            log.exception("undispatched-job recovery pass failed")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=30)
+        except TimeoutError:
+            pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     s = get_settings()
     applog.configure()
     from app.agents import ws_handlers  # noqa: F401  (registers the Ask AI / Discovery socket handlers)
-    from app.jobs import handlers  # noqa: F401
-
     await hub.start_listener(asyncpg_dsn(s.database_url))
+    recovery_stop = asyncio.Event()
+    recovery_task = asyncio.create_task(_recover_undispatched(recovery_stop))
     if s.app_env in ("local", "test"):
         from app.core.db import session_scope
         from app.models.seed import seed_all
@@ -41,6 +61,8 @@ async def lifespan(app: FastAPI):
         except Exception:  # noqa: BLE001 - the schema may not exist yet (run migrations)
             log.warning("seeding skipped (is the database migrated?)")
     yield
+    recovery_stop.set()
+    await recovery_task
     await hub.stop()
     await dispose()
 

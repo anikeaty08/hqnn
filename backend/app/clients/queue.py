@@ -105,6 +105,94 @@ class SQSQueue:
         )
 
 
+class RedisQueue:
+    """Cross-process local queue with SQS-like visibility, receipt handles, and redelivery."""
+
+    _RECEIVE = """
+    local pending = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, 1)
+    if #pending == 0 then return nil end
+    local id = pending[1]
+    local raw = redis.call('HGET', KEYS[2], id)
+    if not raw then redis.call('ZREM', KEYS[1], id); return nil end
+    local item = cjson.decode(raw)
+    if item.receive_count >= tonumber(ARGV[4]) then
+      redis.call('ZREM', KEYS[1], id)
+      redis.call('HDEL', KEYS[2], id)
+      redis.call('RPUSH', KEYS[3], raw)
+      return {'dead', id}
+    end
+    item.receive_count = item.receive_count + 1
+    item.receipt = ARGV[2]
+    item.visible_at = tonumber(ARGV[1]) + tonumber(ARGV[3])
+    redis.call('HSET', KEYS[2], id, cjson.encode(item))
+    redis.call('ZADD', KEYS[1], item.visible_at, id)
+    return {id, cjson.encode(item.body), item.receipt, tostring(item.receive_count)}
+    """
+    _ACK = """
+    local raw = redis.call('HGET', KEYS[1], ARGV[1])
+    if not raw then return 0 end
+    local item = cjson.decode(raw)
+    if item.receipt ~= ARGV[2] then return 0 end
+    redis.call('HDEL', KEYS[1], ARGV[1])
+    redis.call('ZREM', KEYS[2], ARGV[1])
+    return 1
+    """
+    _EXTEND = """
+    local raw = redis.call('HGET', KEYS[1], ARGV[1])
+    if not raw then return 0 end
+    local item = cjson.decode(raw)
+    if item.receipt ~= ARGV[2] then return 0 end
+    item.visible_at = tonumber(ARGV[3])
+    redis.call('HSET', KEYS[1], ARGV[1], cjson.encode(item))
+    redis.call('ZADD', KEYS[2], item.visible_at, ARGV[1])
+    return 1
+    """
+
+    def __init__(self, url: str, max_receive_count: int = 3):
+        from redis.asyncio import Redis
+
+        self.redis = Redis.from_url(url, decode_responses=True)
+        self.max_receive_count = max_receive_count
+
+    @staticmethod
+    def _keys(queue: str) -> tuple[str, str, str]:
+        prefix = f"hqnn:queue:{queue}"
+        return f"{prefix}:pending", f"{prefix}:messages", f"{prefix}:dlq"
+
+    async def send(self, queue: str, body: dict) -> None:
+        pending, messages, _ = self._keys(queue)
+        message_id = uuid.uuid4().hex
+        visible_at = time.time()
+        raw = json.dumps({"body": body, "receive_count": 0, "receipt": "", "visible_at": visible_at}, separators=(",", ":"))
+        async with self.redis.pipeline(transaction=True) as pipe:
+            pipe.hset(messages, message_id, raw)
+            pipe.zadd(pending, {message_id: visible_at})
+            await pipe.execute()
+
+    async def receive(self, queue: str, wait_seconds: int = 20, visibility: int = 120) -> Message | None:
+        pending, messages, dead = self._keys(queue)
+        deadline = time.monotonic() + max(0, wait_seconds)
+        while True:
+            result = await self.redis.eval(
+                self._RECEIVE, 3, pending, messages, dead, time.time(), uuid.uuid4().hex, visibility, self.max_receive_count
+            )
+            if result:
+                if result[0] == "dead":
+                    continue
+                return Message(result[0], json.loads(result[1]), result[2], int(result[3]))
+            if time.monotonic() >= deadline:
+                return None
+            await asyncio.sleep(min(0.1, max(0, deadline - time.monotonic())))
+
+    async def delete(self, queue: str, msg: Message) -> None:
+        _, messages, pending = self._keys(queue)
+        await self.redis.eval(self._ACK, 2, messages, pending, msg.id, msg.receipt)
+
+    async def extend(self, queue: str, msg: Message, seconds: int) -> None:
+        _, messages, pending = self._keys(queue)
+        await self.redis.eval(self._EXTEND, 2, messages, pending, msg.id, msg.receipt, time.time() + seconds)
+
+
 _queue: Queue | None = None
 
 
@@ -113,7 +201,12 @@ def get_queue() -> Queue:
     global _queue
     if _queue is None:
         s = get_settings()
-        _queue = SQSQueue({"cpu": s.sqs_cpu_queue_url, "heavy": s.sqs_heavy_queue_url}) if s.queue_backend == "aws" else MemoryQueue()
+        if s.queue_backend == "aws":
+            _queue = SQSQueue({"cpu": s.sqs_cpu_queue_url, "heavy": s.sqs_heavy_queue_url, "retro": s.sqs_retro_queue_url})
+        elif s.queue_backend == "redis":
+            _queue = RedisQueue(s.redis_url, s.max_attempts)
+        else:
+            _queue = MemoryQueue()
     return _queue
 
 

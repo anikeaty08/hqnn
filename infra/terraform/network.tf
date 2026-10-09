@@ -84,7 +84,7 @@ resource "aws_security_group" "app" {
     from_port       = 5432
     to_port         = 5432
     protocol        = "tcp"
-    security_groups = [aws_security_group.db.id]
+    cidr_blocks     = [aws_vpc.main.cidr_block] # DB ingress remains restricted to this app SG
   }
   # PubChem, RCSB, PubMed and the web-search API are public: they go through the proxy endpoint below.
 }

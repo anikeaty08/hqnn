@@ -1,7 +1,9 @@
+import asyncio
 import uuid
 
 import pytest
 
+from app.core.security import mint_dev_token
 from tests.conftest import auth
 
 pytestmark = pytest.mark.asyncio
@@ -29,6 +31,25 @@ async def test_health_ready_and_auth_required(client):
     me = (await client.get("/me", headers=A)).json()
     assert me["email"] == "alice@example.com" and me["auth"] == "jwt"
     assert (await client.get("/me", headers=A)).json()["id"] == me["id"]  # the same user on the next call
+
+
+async def test_concurrent_first_sign_in_creates_one_user(client):
+    headers = {"Authorization": f"Bearer {mint_dev_token('concurrent-first-login', 'first@example.test')}"}
+    responses = await asyncio.gather(*(client.get("/me", headers=headers) for _ in range(8)))
+    assert all(response.status_code == 200 for response in responses)
+    assert len({response.json()["id"] for response in responses}) == 1
+
+
+async def test_retrosynthesis_is_validated_project_scoped_and_idempotent(client):
+    pid = await mkproject(client)
+    body = {"project_id": pid, "smiles": "CCO", "time_limit": 30, "idempotency_key": "retro-1"}
+    first = await client.post("/retrosynthesis", json=body, headers=A)
+    again = await client.post("/retrosynthesis", json=body, headers=A)
+    assert first.status_code == 202 and first.json()["queue"] == "retro"
+    assert first.json()["job_id"] == again.json()["job_id"]
+    assert (await client.get(f"/jobs/{first.json()['job_id']}", headers=A)).json()["kind"] == "retrosynthesis"
+    assert (await client.get(f"/jobs/{first.json()['job_id']}", headers=E)).status_code == 404
+    assert (await client.post("/retrosynthesis", json={**body, "smiles": "not smiles"}, headers=A)).status_code == 422
 
 
 async def test_security_headers_and_request_id(client):
@@ -180,6 +201,89 @@ async def test_comments_are_threaded_member_only_and_author_editable(client):
     assert (await client.get(f"/projects/{pid}/comments", params={"entity_type": "molecule", "entity_id": eid}, headers=E)).status_code == 404
     assert (await client.post(f"/projects/{pid}/comments", json={"entity_type": "banana", "entity_id": eid, "body": "x"}, headers=A)).status_code == 422
     assert (await client.post(f"/projects/{pid}/comments", json={"entity_type": "molecule", "entity_id": eid, "body": "x", "parent_id": str(uuid.uuid4())}, headers=A)).status_code == 404
+    edited = await client.patch(f"/projects/{pid}/comments/{root['id']}", json={"body": "reviewed"}, headers=A)
+    assert edited.status_code == 200 and edited.json()["body"] == "reviewed"
+    assert (await client.patch(f"/projects/{pid}/comments/{root['id']}", json={"body": "unauthorised"}, headers=B)).status_code == 403
+    assert (await client.delete(f"/projects/{pid}/comments/{root['id']}", headers=A)).status_code == 204
+    assert len((await client.get(f"/projects/{pid}/comments", params={"entity_type": "molecule", "entity_id": eid}, headers=A)).json()) == 1
+
+
+async def test_target_workspace_includes_linked_lab_experiments_and_hides_cross_project_targets(client):
+    pid = await mkproject(client)
+    target = (await client.post(f"/projects/{pid}/targets", json={"name": "EGFR", "uniprot_id": "P00533", "pdb_ids": ["1M17"]}, headers=A)).json()
+    invalid = await client.post(f"/projects/{pid}/targets", json={"name": "bad", "pdb_ids": ["nope"]}, headers=A)
+    assert invalid.status_code == 422
+    molecule = (await client.post(f"/projects/{pid}/molecules", json={"smiles": "CCO"}, headers=A)).json()
+    docking = await client.post("/docking", json={"project_id": pid, "target_id": target["id"], "molecule_ids": [molecule["molecule_id"]]}, headers=A)
+    assert docking.status_code == 202, docking.text
+    constraint_set = (await client.post("/constraints", json={"project_id": pid, "name": "target test", "rules": [{"property_key": "mol_weight", "kind": "hard", "operator": "lt", "value_max": 500}]}, headers=A)).json()
+    generation = await client.post("/generation", json={"project_id": pid, "target_id": target["id"], "constraint_set_id": constraint_set["id"], "mode": "scratch", "count": 10, "rounds": 1}, headers=A)
+    assert generation.status_code == 202, generation.text
+    experiment = await client.post("/quantum/runs", json={"project_id": pid, "target_id": target["id"], "property_key": "herg"}, headers=A)
+    assert experiment.status_code == 202, experiment.text
+    workspace = await client.get(f"/projects/{pid}/targets/{target['id']}/workspace", headers=A)
+    assert workspace.status_code == 200, workspace.text
+    payload = workspace.json()
+    assert payload["target"]["uniprot_id"] == "P00533"
+    assert payload["target"]["structures"][0]["pdb_id"] == "1M17"
+    assert len(payload["dockings"]) == len(payload["generations"]) == len(payload["experiments"]) == 1
+    assert payload["experiments"][0]["status"] == "queued"
+    from app.clients.storage import get_storage
+    from app.core.db import session_scope
+    from app.models.jobs import DockingRun
+    from sqlalchemy import select
+
+    docking_row = payload["dockings"][0]
+    pdb_key = f"docking/{docking_row['job_id']}/{molecule['molecule_id']}.pdb"
+    sdf_key = f"docking/{docking_row['job_id']}/{molecule['molecule_id']}.sdf"
+    await get_storage().put(pdb_key, b"PDB POSE")
+    await get_storage().put(sdf_key, b"SDF POSE")
+    async with session_scope() as db:
+        row = (await db.execute(select(DockingRun).where(DockingRun.id == uuid.UUID(docking_row["run_id"])))).scalar_one()
+        row.pose_uri = get_storage().uri(pdb_key)
+    docking_export = await client.get(f"/exports/docking/{payload['dockings'][0]['run_id']}", headers=A)
+    pdb_export = await client.get(f"/exports/docking/{payload['dockings'][0]['run_id']}?format=pdb", headers=A)
+    sdf_export = await client.get(f"/exports/docking/{payload['dockings'][0]['run_id']}?format=sdf", headers=A)
+    training_export = await client.get(f"/exports/training/{payload['experiments'][0]['run_id']}", headers=A)
+    generation_export = await client.get(f"/exports/generation/{payload['generations'][0]['run_id']}", headers=A)
+    assert docking_export.status_code == pdb_export.status_code == sdf_export.status_code == training_export.status_code == generation_export.status_code == 200
+    assert docking_export.json()[0]["pdb_id"] == "1M17"
+    assert pdb_export.content == b"PDB POSE" and sdf_export.content == b"SDF POSE"
+    assert training_export.json()["target_id"] == target["id"]
+    assert (await client.get(f"/exports/training/{payload['experiments'][0]['run_id']}", headers=E)).status_code == 404
+    assert (await client.get(f"/projects/{pid}/targets/{target['id']}/workspace", headers=E)).status_code == 404
+
+
+async def test_report_and_render_artifacts_export_with_project_ownership(client):
+    from app.clients.storage import get_storage
+    from app.core.db import session_scope
+    from app.models.jobs import Render
+    from app.models.support import Report
+    from sqlalchemy import select
+
+    pid = await mkproject(client)
+    molecule = (await client.post(f"/projects/{pid}/molecules", json={"smiles": "CCO"}, headers=A)).json()
+    user_id = uuid.UUID((await client.get("/me", headers=A)).json()["id"])
+    render = (await client.post("/render", json={"project_id": pid, "molecule_id": molecule["molecule_id"], "turntable": True}, headers=A)).json()
+    still_key, video_key = f"renders/{render['job_id']}/still.png", f"renders/{render['job_id']}/turntable.mp4"
+    await get_storage().put(still_key, b"PNG DATA", "image/png")
+    await get_storage().put(video_key, b"MP4 DATA", "video/mp4")
+    async with session_scope() as db:
+        row = (await db.execute(select(Render).where(Render.id == uuid.UUID(render["render_id"])))).scalar_one()
+        row.still_uri, row.video_uri = get_storage().uri(still_key), get_storage().uri(video_key)
+        report = Report(project_id=uuid.UUID(pid), created_by=user_id, title="Evidence", content={"finding": "measured"})
+        db.add(report)
+        await db.flush()
+        report_key = f"reports/{pid}/{report.id}.pdf"
+        report.pdf_s3_uri = await get_storage().put(report_key, b"%PDF test", "application/pdf")
+        report_id = report.id
+    pdf = await client.get(f"/exports/report/{report_id}?format=pdf", headers=A)
+    json_report = await client.get(f"/exports/report/{report_id}?format=json", headers=A)
+    png = await client.get(f"/exports/render/{render['render_id']}?format=png", headers=A)
+    mp4 = await client.get(f"/exports/render/{render['render_id']}?format=mp4", headers=A)
+    assert pdf.content == b"%PDF test" and json_report.json() == {"finding": "measured"}
+    assert png.content == b"PNG DATA" and mp4.content == b"MP4 DATA"
+    assert (await client.get(f"/exports/report/{report_id}?format=pdf", headers=E)).status_code == 404
 
 
 async def test_trash_soft_delete_restore_window_and_purge(client):

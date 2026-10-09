@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from app.core.deps import Db, User_
 from app.services.jobs import JobService, estimate_cents
 from app.services.notifications import NotificationService
+from app.services.exports import ExportService
 from app.services.screening import ScreeningService
 from app.services.uploads import UploadService
 
@@ -106,3 +107,9 @@ async def notifications(user: User_, db: Db, unread_only: bool = False) -> dict:
 @router.post("/notifications/read", status_code=204)
 async def mark_read(user: User_, db: Db, ids: list[uuid.UUID] | None = None) -> None:
     await NotificationService(db).mark_read(user.id, ids)
+
+
+@router.get("/exports/{kind}/{resource_id}")
+async def export_result(kind: str, resource_id: uuid.UUID, user: User_, db: Db, format: str = "json") -> Response:  # noqa: A002
+    content, media, filename = await ExportService(db).result(user.id, kind, resource_id, format)
+    return Response(content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{filename}"'})

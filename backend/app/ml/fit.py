@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import asdict
@@ -26,16 +28,28 @@ MIN_EVAL_LABELS = 10
 
 
 def git_commit() -> str:
+    image_revision = os.getenv("HQNN_CODE_COMMIT")
+    if image_revision:
+        return image_revision
+    git = shutil.which("git")
+    if git is None:
+        return "unknown"
     try:
-        out = subprocess.run(  # noqa: S603
-            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5, check=True
-        )  # noqa: S607
+        out = subprocess.run(  # noqa: S603 - executable is resolved to an absolute path
+            [git, "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
         return out.stdout.strip()
     except Exception:  # noqa: BLE001
         return "unknown"
 
 
-def design_matrix(prepared: Prepared, scaler: features.FeatureScaler, rows: np.ndarray) -> np.ndarray:
+def design_matrix(
+    prepared: Prepared, scaler: features.FeatureScaler, rows: np.ndarray
+) -> np.ndarray:
     return features.combine(scaler.transform(prepared.desc[rows]), prepared.fp[rows])
 
 
@@ -73,10 +87,14 @@ def fit_ensemble(
     if train_fraction < 1.0:  # small-data regime: val/test are untouched
         from app.ml.splits import Split, subsample_train
 
-        split = Split(subsample_train(split.train, train_fraction, split_seed), split.val, split.test)
+        split = Split(
+            subsample_train(split.train, train_fraction, split_seed), split.val, split.test
+        )
     y = prepared.labels
     scaler = features.FeatureScaler.fit(prepared.desc[split.train])
-    x_tr, x_va, x_te = (design_matrix(prepared, scaler, r) for r in (split.train, split.val, split.test))
+    x_tr, x_va, x_te = (
+        design_matrix(prepared, scaler, r) for r in (split.train, split.val, split.test)
+    )
     y_tr, y_va, y_te = y[split.train], y[split.val], y[split.test]
 
     members: list[MultiTaskNet] = []
@@ -92,8 +110,15 @@ def fit_ensemble(
 
         model, res = train(
             ModelConfig.from_dict({**base_cfg.to_dict(), "in_features": x_tr.shape[1]}),
-            cfg, x_tr, y_tr, x_va, y_va, on_progress=prog, checkpoint_path=ck, should_cancel=should_cancel,
-        )  # fmt: skip
+            cfg,
+            x_tr,
+            y_tr,
+            x_va,
+            y_va,
+            on_progress=prog,
+            checkpoint_path=ck,
+            should_cancel=should_cancel,
+        )
         if should_cancel and should_cancel():
             raise InterruptedError("training cancelled")
         members.append(model)
@@ -107,15 +132,24 @@ def fit_ensemble(
     d.mkdir(parents=True, exist_ok=True)
     model_cfg = ModelConfig.from_dict({**base_cfg.to_dict(), "in_features": x_tr.shape[1]})
     torch.save([m.state_dict() for m in members], d / "members.pt")
-    _atomic_write(d / "config.json", json.dumps({"model": model_cfg.to_dict(), "train": asdict(train_cfg)}, indent=2))
+    _atomic_write(
+        d / "config.json",
+        json.dumps({"model": model_cfg.to_dict(), "train": asdict(train_cfg)}, indent=2),
+    )
     _atomic_write(d / "feature_scaler.json", json.dumps(scaler.to_dict()))
     _atomic_write(d / "target_scalers.json", json.dumps([s.to_dict() for s in t_scalers]))
     np.savez_compressed(d / "train_fp.npz", fp=prepared.fp[split.train])
     _atomic_write(
         d / "metrics.json",
-        json.dumps({"val": evaluate_matrix(y_va, ens(x_va)), "test": evaluate_matrix(y_te, ens(x_te)),
-                    "split_sizes": split.sizes()}, indent=2),
-    )  # fmt: skip
+        json.dumps(
+            {
+                "val": evaluate_matrix(y_va, ens(x_va)),
+                "test": evaluate_matrix(y_te, ens(x_te)),
+                "split_sizes": split.sizes(),
+            },
+            indent=2,
+        ),
+    )
     counts = {t.key: int(np.sum(~np.isnan(y_tr[:, j]))) for j, t in enumerate(TASKS)}
     card = ModelCard(
         name=name, version=version, status="candidate",
@@ -139,7 +173,9 @@ def load_artifact(registry: Registry, name: str, version: str):
         m.load_state_dict(sd)
         m.eval()
         members.append(m)
-    t_scalers = [TargetScaler.from_dict(s) for s in json.loads((d / "target_scalers.json").read_text())]
+    t_scalers = [
+        TargetScaler.from_dict(s) for s in json.loads((d / "target_scalers.json").read_text())
+    ]
     scaler = features.FeatureScaler.from_dict(json.loads((d / "feature_scaler.json").read_text()))
     train_fp = np.load(d / "train_fp.npz")["fp"]
     return members, t_scalers, scaler, train_fp, registry.card(name, version)
