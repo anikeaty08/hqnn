@@ -1,0 +1,8 @@
+PASS predict: both models, 47 endpoints, no warnings - 47 endpoints, warnings=[]
+PASS predict: confidence labels and a classical twin value - {"name": "hERG blockade", "value": 0.1500912308692932, "kind": "classification"
+PASS cache: the repeat is not slower than the first call - first 0.59s, repeat 0.11s
+PASS quantum lab: both production models are listed (quantum and classical twin) - hqnn=27842327, hqnn-classical=22507601
+PASS studio: generation job accepted - 202 {'run_id': 'b99eb711-daf2-4bd7-890b-b744360389d3', 'job_id': '61dda81f-7122-4ef6-a204-1583201aec7
+PASS studio: the job finished on the worker - status=succeeded {'n_candidates': 61, 'n_passed': 61, 'funnel': [{'round': 1, 'generated': 40,
+PASS studio: candidates carry model scores - 61 candidates, 61 scored
+RESULT: PASS

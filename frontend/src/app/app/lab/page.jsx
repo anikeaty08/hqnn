@@ -289,9 +289,10 @@ function Sweeps({ projectId, editable }) {
 }
 
 function Models() {
-  const models = useApi('/quantum/models');
+  const [which, setWhich] = useState('hqnn');
+  const models = useApi('/quantum/models', [which], { query: { name: which } });
   return (
-    <Panel caption="Registry" title="Model versions">
+    <Panel caption="Registry" title="Model versions" actions={<Segmented size="sm" value={which} onChange={setWhich} options={[{ value: 'hqnn', label: 'Quantum' }, { value: 'hqnn-classical', label: 'Classical twin' }]} />}>
       <ErrorNote error={models.error} />
       {models.loading && !models.data ? <Loading /> : (
         <>
