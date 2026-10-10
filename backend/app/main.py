@@ -51,6 +51,13 @@ async def lifespan(app: FastAPI):
     await hub.start_listener(asyncpg_dsn(s.database_url))
     recovery_stop = asyncio.Event()
     recovery_task = asyncio.create_task(_recover_undispatched(recovery_stop))
+    try:  # models promoted outside the Quantum Lab (offline training) get their database rows
+        from app.ml.register import sync
+
+        if changed := await sync():
+            log.info("registered production models: %s", ", ".join(changed))
+    except Exception:  # noqa: BLE001 - the schema may not exist yet (run migrations)
+        log.warning("model registry sync skipped", exc_info=True)
     if s.app_env in ("local", "test"):
         from app.core.db import session_scope
         from app.models.seed import seed_all

@@ -146,7 +146,7 @@ class PredictionService:
         if model == "both" and twin is None:
             warnings.append("no production classical model is available for the side-by-side comparison")
 
-        model_row = await self._production_model()
+        model_row = await self._production_model(primary)
         run = PredictionRun(molecule_id=mol_row.id, model_id=model_row.id if model_row else None, requested_by=user_id, project_id=project_id,
                             job_id=job_id, constraint_set_id=constraint_set_id, in_domain=pred.in_domain if pred else None,
                             config={"model": model, "smiles": mol_row.canonical_smiles, "constraint_set_id": str(constraint_set_id) if constraint_set_id else None})  # fmt: skip
@@ -200,8 +200,10 @@ class PredictionService:
             select(DatasetLabel, Dataset.name).join(Dataset, Dataset.id == DatasetLabel.dataset_id).where(DatasetLabel.molecule_id == molecule_id))).all()  # fmt: skip
         return [{"property": lb.property_key, "value": lb.value, "dataset": ds, "kind": "measured"} for lb, ds in rows]
 
-    async def _production_model(self) -> MLModel | None:
-        return (await self.db.execute(select(MLModel).where(MLModel.status == "production").order_by(MLModel.created_at.desc()).limit(1))).scalar_one_or_none()
+    async def _production_model(self, which: str = "quantum") -> MLModel | None:
+        """The row of the model that produced this run's numbers (quantum and classical are separate rows)."""
+        q = select(MLModel).where(MLModel.status == "production", MLModel.name == MODEL_NAMES[which]).order_by(MLModel.created_at.desc()).limit(1)
+        return (await self.db.execute(q)).scalar_one_or_none()
 
     async def _ensure_properties(self, keys: dict[str, None]) -> None:
         have = set((await self.db.execute(select(Property.key).where(Property.key.in_(list(keys))))).scalars())
