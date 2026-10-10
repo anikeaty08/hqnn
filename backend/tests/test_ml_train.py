@@ -144,3 +144,22 @@ def test_non_finite_loss_raises():
     x[0, 0] = np.inf  # a corrupt feature row poisons the batch; training must fail loudly, not carry NaNs
     with pytest.raises(FloatingPointError):
         train(CFG, TrainConfig(epochs=3, batch_size=40), x[:30], y[:30], x[30:], y[30:])
+
+
+def test_plateau_schedule_halves_the_learning_rate_and_survives_a_resume(tmp_path):
+    x, y = _data()
+    rng = np.random.default_rng(1)
+    y_noise = y.copy()
+    y_noise[:, REG] = rng.normal(size=len(y))  # nothing to learn: validation cannot improve for long
+    ck = tmp_path / "m.pt"
+    cfg = TrainConfig(epochs=8, batch_size=32, lr=1e-2, patience=50, lr_schedule="plateau", weight_decay=1e-2)
+    _, res = train(CFG, cfg, x[:90], y_noise[:90], x[90:], y_noise[90:], checkpoint_path=ck)
+    lrs = [r["lr"] for r in res.history]
+    assert lrs[0] == pytest.approx(1e-2) and min(lrs) < 1e-2  # it was halved at least once
+    # resuming from the last checkpoint keeps the reduced learning rate, not the initial one
+    from dataclasses import replace
+
+    _, res2 = train(CFG, replace(cfg, epochs=9), x[:90], y_noise[:90], x[90:], y_noise[90:], checkpoint_path=ck)
+    assert len(res2.history) == 9 and res2.history[-1]["lr"] <= lrs[-1]
+    with pytest.raises(ValueError):
+        train(CFG, replace(cfg, lr_schedule="cosine"), x[:90], y[:90], x[90:], y[90:])

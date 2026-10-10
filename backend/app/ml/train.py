@@ -37,6 +37,7 @@ class TrainConfig:
     seed: int = 0
     balance_classes: bool = False
     task_weighting: str = "uniform"  # "uniform" | "inv_sqrt" (see losses.label_balanced_weights)
+    lr_schedule: str = "constant"  # "constant" | "plateau": halve the learning rate after 2 epochs without improvement
     head_weights: dict[str, float] = field(default_factory=dict)
     track_grad_variance: bool = False
 
@@ -124,6 +125,9 @@ def train(
     if core_params:
         groups.append({"params": core_params, "lr": cfg.quantum_lr or cfg.lr, "weight_decay": 0.0})
     opt = torch.optim.AdamW(groups, weight_decay=cfg.weight_decay)
+    if cfg.lr_schedule not in ("constant", "plateau"):
+        raise ValueError(f"unknown lr_schedule {cfg.lr_schedule!r}")
+    sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, mode="min", factor=0.5, patience=2, min_lr=1e-5) if cfg.lr_schedule == "plateau" else None
 
     history: list[dict] = []
     best = {"loss": float("inf"), "epoch": -1, "state": copy.deepcopy(model.state_dict())}
@@ -134,6 +138,8 @@ def train(
         ck = torch.load(checkpoint_path, weights_only=False)
         model.load_state_dict(ck["model"])
         opt.load_state_dict(ck["opt"])
+        if sched is not None and ck.get("sched"):
+            sched.load_state_dict(ck["sched"])
         history, best, stale = ck["history"], ck["best"], ck["stale"]
         start_epoch = ck["epoch"] + 1
         log.info("resumed from checkpoint at epoch %d", start_epoch)
@@ -166,7 +172,11 @@ def train(
             seen += len(idx)
         train_loss = total / max(seen, 1)
         val_loss = _val_loss(model, x_val, y_va, loss_fn)
+        if sched is not None and np.isfinite(val_loss):
+            sched.step(val_loss)
         rec = {"epoch": epoch + 1, "total_epochs": cfg.epochs, "train_loss": train_loss, "val_loss": val_loss}
+        if sched is not None:
+            rec["lr"] = opt.param_groups[0]["lr"]
         history.append(rec)
         if on_progress:
             on_progress(rec)
@@ -180,7 +190,7 @@ def train(
         if checkpoint_path:
             save_checkpoint(
                 checkpoint_path,
-                {"model": model.state_dict(), "opt": opt.state_dict(), "history": history,
+                {"model": model.state_dict(), "opt": opt.state_dict(), "history": history, "sched": sched.state_dict() if sched else None,
                  "best": best, "stale": stale, "epoch": epoch, "cfg": asdict(cfg)},
             )  # fmt: skip
         if stale >= cfg.patience:
