@@ -365,14 +365,14 @@ function Topbar({ onMenu, onSearch }) {
   );
 }
 
-function Transition({ children }) {
+function Transition({ children, className }) {
   const pathname = usePathname();
   const ref = useRef(null);
   useLayoutEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     gsap.fromTo(ref.current, { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.7, ease: 'expo.out', clearProps: 'transform' });
   }, [pathname]);
-  return <div ref={ref}>{children}</div>;
+  return <div ref={ref} className={className}>{children}</div>;
 }
 
 export default function Shell({ children }) {
@@ -405,6 +405,8 @@ export default function Shell({ children }) {
     });
   }, [router, pathname]);
 
+  const fill = pathname?.startsWith('/app/ask');
+
   if (!ready) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-paper text-taupe">
@@ -416,14 +418,15 @@ export default function Shell({ children }) {
   return (
     <ToastProvider>
       <WorkspaceProvider>
-        <div className="relative min-h-screen bg-paper">
+        <div className={cx('relative bg-paper', fill ? 'h-dvh overflow-hidden' : 'min-h-screen')}>
           <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(900px_300px_at_70%_-40px,rgba(10,16,22,0.06),transparent),linear-gradient(rgba(10,16,22,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(10,16,22,0.035)_1px,transparent_1px)] bg-[length:auto,56px_56px,56px_56px] [mask-image:linear-gradient(to_bottom,black,transparent)] lg:left-[76px]" />
           <Sidebar open={menu} onClose={() => setMenu(false)} />
           <CommandPalette open={cmd} onClose={() => setCmd(false)} />
           <div className="relative lg:pl-[76px]">
             <Topbar onMenu={() => setMenu(true)} onSearch={() => setCmd(true)} />
-            <main className="mx-auto w-full max-w-[1280px] px-4 pb-24 pt-6 sm:px-8 lg:pt-8">
-              <Transition>{children}</Transition>
+            {/* A chat fills the screen below the top bar and scrolls only its conversation (one scrollbar, like ChatGPT). */}
+            <main className={fill ? 'mx-auto flex h-[calc(100dvh-4rem)] w-full max-w-[1280px] flex-col px-3 pb-4 pt-1 sm:px-6' : 'mx-auto w-full max-w-[1280px] px-4 pb-24 pt-6 sm:px-8 lg:pt-8'}>
+              <Transition className={fill ? 'flex min-h-0 flex-1 flex-col' : undefined}>{children}</Transition>
             </main>
           </div>
         </div>

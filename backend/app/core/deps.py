@@ -40,11 +40,14 @@ async def _upsert_user(db: AsyncSession, sub: str, email: str, name: str | None)
             await db.execute(
                 insert_for(User)
                 .values(cognito_sub=sub, email=email, display_name=name)
-                .on_conflict_do_nothing(index_elements=[User.cognito_sub])
+                .on_conflict_do_nothing()
             )
-            # Two requests can bootstrap the same Cognito subject concurrently. The unique index
-            # arbitrates the insert; the losing request reads the winner instead of returning 500.
-            user = (await db.execute(select(User).where(User.cognito_sub == sub))).scalar_one()
+            # Two requests can bootstrap the same Cognito subject concurrently (a first page load fires
+            # several, plus the socket). Either unique index (subject or email) may report the clash
+            # first, so any conflict is ignored and the losing request reads the winner instead of a 500.
+            user = (await db.execute(select(User).where(User.cognito_sub == sub))).scalar_one_or_none()
+            if user is None:  # the email belongs to a different identity
+                raise Unauthorized("this email is already linked to another account")
         else:
             user = User(cognito_sub=sub, email=email, display_name=name)
             db.add(user)

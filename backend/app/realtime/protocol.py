@@ -34,6 +34,8 @@ class ChatSend(BaseModel):
     session_id: uuid.UUID | None = None
     subject: dict[str, Any] | None = None
     text: str = Field(min_length=1, max_length=8000)
+    parent_id: uuid.UUID | None = None  # the message this one replies to (the branch being continued)
+    edit_of: uuid.UUID | None = None  # editing: a new version beside this message, not a reply to it
 
 
 class ChatEdit(BaseModel):

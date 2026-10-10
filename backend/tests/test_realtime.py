@@ -255,3 +255,37 @@ def test_ask_ai_and_discovery_handlers_are_registered_on_the_socket():
 
 
 _ = json
+
+
+def test_two_chats_on_one_socket_answer_in_parallel_and_a_busy_chat_says_so(ws_app, monkeypatch):
+    from app.agents import ws_handlers
+    from app.agents.ask import AskService
+    from app.agents.wiring import AskAnswer
+
+    class SlowRunner:
+        async def stream(self, ctx, session, user_text, stricter):
+            yield "token", f"{user_text}:"
+            await asyncio.sleep(0.6)
+            yield "final", AskAnswer(text=f"{user_text} done.")
+
+    async def allow(text):
+        return True
+
+    monkeypatch.setattr(ws_handlers, "_ask", AskService(SlowRunner(), on_topic=allow))
+    ws, s = connect(ws_app)
+    a, b = str(uuid.uuid4()), str(uuid.uuid4())
+    s.send_json({"type": "chat.send", "session_id": a, "text": "explain molecule A"})
+    s.send_json({"type": "chat.send", "session_id": b, "text": "explain molecule B"})
+    s.send_json({"type": "chat.send", "session_id": a, "text": "again"})  # same chat while it is answering
+    frames = []
+    while sum(1 for f in frames if f["type"] == "chat.done" and "text" in f) < 2:
+        frames.append(s.receive_json())
+    tokens = [f["session_id"] for f in frames if f["type"] == "chat.token"]
+    first_done = next(i for i, f in enumerate(frames) if f["type"] == "chat.done")
+    # both chats started streaming before either finished: they ran side by side, not one after the other
+    assert set(tokens) == {a, b} and all(i < first_done for i, f in enumerate(frames) if f["type"] == "chat.token")
+    busy = [f for f in frames if f["type"] == "chat.error"]
+    assert busy and busy[0]["session_id"] == a and busy[0]["code"] == "busy"
+    done = {f["session_id"]: f["text"] for f in frames if f["type"] == "chat.done" and "text" in f}
+    assert done == {a: "explain molecule A done.", b: "explain molecule B done."}  # no cross-talk between chats
+    close(ws_app, ws)

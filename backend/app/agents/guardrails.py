@@ -24,7 +24,11 @@ _DOMAIN = re.compile(
     r"generat|screening|candidate|constraint|quantum|qubit|circuit|hqnn|classical|baseline|ensemble|prediction|predict|training|experiment|sweep|auc\b|rmse|literature|"
     r"\bmodels?\b|loss|curve|epoch|metric|benchmark|accuracy|overfit|gradient|calibrat|confidence|uncertain|"
     r"pubmed|chemi|pharma|inhibit|affinity|pose|render|campaign|discovery|mechanism|metaboli|side effect|dose|bioavailab|ligand|receptor|kinase|enzyme|synthes|"
-    r"analogue|analog\b|lead\b|hit\b|potency|selectiv|biolog|clinical|trial|formula|atom|bond|ring|descriptor|fingerprint", re.I)
+    r"analogue|analog\b|lead\b|hit\b|potency|selectiv|biolog|clinical|trial|formula|atom|bond|ring|descriptor|fingerprint|"
+    r"blood.brain|brain|\bcns\b|penetrat|drug.?like|oral|absorption|half.life|workspace|platform|project|what can you|how do you|what do you|remember|memory|"
+    r"\bi work|my work|my (target|project|research)|science|scientific|chemistry|pharmacolog|medicin|therap|disease|cancer|antibiotic|toxicity|molecular|polar|lipophil|hydrophob", re.I)
+# A bare SMILES string (letters plus branches, bonds, brackets or ring digits, no spaces) is chemistry by construction.
+_SMILES = re.compile(r"(?<!\S)(?=\S*[A-Za-z])(?=\S*(?:[()=#\[\]]|[A-Za-z]\d))[A-Za-z0-9@+\-\\/%.()=#\[\]]{5,}(?!\S)")
 _SMALLTALK = re.compile(r"^\s*(hi|hello|hey|thanks|thank you|ok|okay|cool|great)\b[\s!.?]*$", re.I)
 
 
@@ -43,7 +47,7 @@ def classify_request(text: str, has_subject: bool = False) -> InputVerdict:
         return InputVerdict(False, "message too long", off_topic=True)
     if _INJECTION_RE.search(text):
         return InputVerdict(False, "this looks like an attempt to change my instructions", injection=True)
-    if has_subject or _SMALLTALK.match(text) or _DOMAIN.search(text):
+    if has_subject or _SMALLTALK.match(text) or _DOMAIN.search(text) or _SMILES.search(text):
         return InputVerdict(True)
     return InputVerdict(False, "I can help with molecules, models, experiments and results on this platform", off_topic=True)
 
@@ -89,7 +93,7 @@ def _decimals(tok: str) -> int:
     return len(t.split(".")[1].split("e")[0].split("E")[0]) if "." in t else 0
 
 
-def traced(tok: str, sources: list[float]) -> bool:
+def traced(tok: str, sources: list[float], derivable: list[float] | None = None) -> bool:
     """A number traces if some source value equals it at the precision the answer states. Percent
     tokens are compared in percent space (0.8213 ↔ 82%, tolerance ±0.5 percentage points at zero
     decimals), never by squeezing the percent into a fraction and reusing a fraction-sized window."""
@@ -99,7 +103,11 @@ def traced(tok: str, sources: list[float]) -> bool:
     tol = 0.5 * 10 ** (-_decimals(tok)) + 1e-9
     if tok.endswith("%"):
         return any(abs(s * 100.0 - v) <= tol or abs(s - v) <= tol for s in sources)
-    return any(abs(s - v) <= tol for s in sources)
+    if any(abs(s - v) <= tol for s in sources):
+        return True
+    # A plain difference of two reported values ("lighter by 55 Da") is arithmetic on traced numbers, not a new claim.
+    uniq = sorted(set(derivable or []))[:150]  # tool results only; thresholds and user text never combine
+    return any(abs(abs(a - b) - abs(v)) <= tol + 0.06 for i, a in enumerate(uniq) for b in uniq[i + 1:])
 
 
 def source_numbers(texts: list[str]) -> list[float]:
@@ -116,7 +124,8 @@ def untraceable_numbers(answer: str, tool_results: list[str], trusted_context: l
     """Numbers in `answer` that appear in no tool result, no citation text and nothing the user
     already gave us (the question and the subject summary are trusted context)."""
     sources = source_numbers([*tool_results, *(trusted_context or [])])
-    return [t for t in numbers_in(answer) if not traced(t, sources) and not (t.lstrip("-−").isdigit() and abs(int(t.lstrip("-−"))) <= 5)]
+    tool_vals = source_numbers(tool_results)
+    return [t for t in numbers_in(answer) if not traced(t, sources, tool_vals) and not (t.lstrip("-−").isdigit() and abs(int(t.lstrip("-−"))) <= 5)]
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,7 +150,12 @@ def looks_like_plan(text: str) -> bool:
     """A reply that only announces the next step ("I'll look up aspirin...") is not an answer. A short
     reply that begins with an intention and states no finding is treated as a plan."""
     t = " ".join(text.split())
-    return bool(_PLAN_START.match(t)) and len(t) < 260 and not re.search(r"\d", t)
+    if re.search(r"\d", t):
+        return False
+    if _PLAN_START.match(t) and len(t) < 260:
+        return True
+    last = re.split(r"(?<=[.!?])\s+", t)[-1]  # "...returned no results. Let me try a broader search." ends on an intention
+    return len(t) < 500 and bool(_PLAN_START.match(last))
 
 
 PLAN_RETRY = (
@@ -168,6 +182,12 @@ class JsonTextStreamer:
         self._state = "seek"  # seek → in_string → done
         self._esc = False
         self._uni: str | None = None
+
+    def reset(self) -> None:
+        """A run holds several model responses (a short note, tool calls, then the answer). Each new
+        response is a new JSON document, so extraction starts over; without this, a note written
+        before a tool call used up the streamer and the final answer only appeared when complete."""
+        self._buf, self._state, self._esc, self._uni = "", "seek", False, None
 
     def feed(self, chunk: str) -> str:
         out: list[str] = []

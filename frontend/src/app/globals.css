@@ -64,9 +64,31 @@
     animation: blink 1s steps(1) infinite;
   }
 
+  .thin-scroll { scrollbar-width: thin; scrollbar-color: rgba(10, 16, 22, 0.18) transparent; }
+  .thin-scroll::-webkit-scrollbar { width: 8px; }
+  .thin-scroll::-webkit-scrollbar-thumb { background: rgba(10, 16, 22, 0.16); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+  .thin-scroll::-webkit-scrollbar-track { background: transparent; }
+
+  .thinking-shimmer {
+    background: linear-gradient(90deg, rgba(10, 16, 22, 0.35) 0%, rgba(10, 16, 22, 0.95) 45%, rgba(10, 16, 22, 0.35) 90%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer 1.8s linear infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .thinking-shimmer { animation: none; color: inherit; background: none; }
+  }
+
   .spaced {
     @apply font-serif font-normal leading-[0.95] tracking-[0.12em] md:tracking-[0.3em];
   }
+}
+
+@keyframes shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
 }
 
 @keyframes blink {
