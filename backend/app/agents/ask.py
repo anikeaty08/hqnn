@@ -7,11 +7,11 @@ Agents SDK for production."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
 from collections.abc import AsyncIterator
-from datetime import timedelta
 from typing import Any, Protocol
 
 from sqlalchemy import func, select
@@ -19,14 +19,17 @@ from sqlalchemy import func, select
 from app.agents import guardrails, instructions, relevance
 from app.agents.context import AppContext
 from app.agents.memory import MemoryService, format_for_instructions
+from app.services import usage as usage_service
+from app.agents.project_context import build_project_context
 from app.agents.session import AgentSession
+from app.agents.steps import StepRecorder
 from app.agents.subjects import format_subject, load_subject
 from app.agents.wiring import AskAnswer
 from app.config import get_settings
 from app.core.db import session_scope
-from app.core.errors import AppError, Invalid, NotFound, QuotaExceeded
+from app.core.errors import AppError, Invalid, NotFound
 from app.core.deps import require_project
-from app.models.ai import ChatMessage, ChatMessageRevision, ChatSession, TokenUsage
+from app.models.ai import ChatMessage, ChatMessageRevision, ChatSession, ToolCall
 from app.models.base import utcnow
 from app.realtime.events import emit
 from app.services import audit
@@ -55,6 +58,8 @@ class SdkRunner:
         async def collect(kind: str, payload: dict) -> None:
             events.append((kind, payload))
 
+        ctx.emit = collect  # tools (update_plan) push events into this turn's stream
+
         agent = build_ask_agent(collect, force_tool=ctx.force_tool)
         if stricter:
             ctx.extra_instructions += "\n\n" + guardrails.STRICT_RETRY
@@ -73,6 +78,8 @@ class SdkRunner:
                     if k == "chat.tool_call":
                         streamer.reset()
                         yield "tool_call", p
+                    elif k == "chat.plan":
+                        yield "plan", p["items"]
             final = result.final_output
             usage = result.context_wrapper.usage
             yield "usage", (usage.input_tokens, usage.output_tokens)
@@ -87,11 +94,22 @@ class SdkRunner:
             yield "final", AskAnswer(text="I ran out of steps before finishing. Here is what I found so far; ask a narrower question to continue.", confidence="low")
 
 
-async def daily_tokens(user_id: uuid.UUID) -> int:
-    async with session_scope() as db:
-        since = utcnow() - timedelta(days=1)
-        total = (await db.execute(select(func.coalesce(func.sum(TokenUsage.tokens_in + TokenUsage.tokens_out), 0)).where(TokenUsage.user_id == user_id, TokenUsage.created_at >= since))).scalar_one()
-    return int(total)
+PROVIDER_RETRIES = 2
+RETRY_BACKOFF_S = 1.5
+# Errors that say "try again" rather than "this request is wrong": dropped connections, timeouts, an
+# overloaded or rate-limited provider. Matched by class name so this module never imports LiteLLM.
+_TRANSIENT = {"APIConnectionError", "APITimeoutError", "Timeout", "TimeoutError", "InternalServerError", "ServiceUnavailableError",
+              "BadGatewayError", "RateLimitError", "MidStreamFallbackError", "ServerDisconnectedError", "ClientConnectionError",
+              "ConnectionError", "ConnectionResetError", "RemoteProtocolError", "ReadTimeout", "ConnectTimeout"}  # fmt: skip
+
+
+def is_transient(exc: BaseException) -> bool:
+    seen = 0
+    while exc is not None and seen < 5:  # look through wrapped causes too
+        if any(c.__name__ in _TRANSIENT for c in type(exc).__mro__):
+            return True
+        exc, seen = exc.__cause__ or exc.__context__, seen + 1
+    return False
 
 
 class AskService:
@@ -100,7 +118,7 @@ class AskService:
         self.on_topic = on_topic or relevance.llm_on_topic
         self.s = get_settings()
 
-    async def _session(self, user_id: uuid.UUID, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None) -> uuid.UUID:
+    async def _session(self, user_id: uuid.UUID, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None) -> tuple[uuid.UUID, uuid.UUID | None]:
         """The client names a new chat with its own UUID before the first message (as ChatGPT/Claude do),
         so every frame is addressed to one chat from the start and two chats can never be confused.
         An id that already exists must belong to this user; otherwise it is "not found", never revealed."""
@@ -110,7 +128,7 @@ class AskService:
                 if cs is not None:
                     if cs.user_id != user_id or cs.deleted_at is not None:
                         raise NotFound("chat session not found")
-                    return cs.id
+                    return cs.id, cs.project_id  # a chat stays in the project it was started (or moved) in
             if project_id is not None:
                 await require_project(db, user_id, project_id, "viewer")
             cs = ChatSession(id=session_id or uuid.uuid4(), user_id=user_id, project_id=project_id, subject_kind=(subject or {}).get("kind"),
@@ -118,21 +136,24 @@ class AskService:
             db.add(cs)
             await db.flush()
             await audit.record(db, user_id, "chat_session", cs.id, "create")
-            return cs.id
+            return cs.id, cs.project_id
 
     async def send(self, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None, out,
                    parent_id: uuid.UUID | None = None, edit_of: uuid.UUID | None = None) -> dict:
         """Run one turn. `out(frame: dict)` pushes frames to the user's socket (token streaming goes
         straight to the socket this task holds; it does not need NOTIFY)."""
-        if await daily_tokens(user_id) >= self.s.daily_token_cap:
-            raise QuotaExceeded("daily AI token limit reached; it resets in 24 hours")
-        sid = await self._session(user_id, session_id, subject, project_id)
+        usage_service.current_user.set(user_id)  # the relevance check and the turn record their tokens to this user
+        await usage_service.check_allowance(user_id)
+        sid, project_id = await self._session(user_id, session_id, subject, project_id)
         async with session_scope() as db:
             # A follow-up inside a conversation that already got an answer is on-topic by context.
             has_history = (await db.execute(select(func.count()).select_from(ChatMessage).where(ChatMessage.session_id == sid, ChatMessage.role == "assistant", ChatMessage.deleted_at.is_(None)))).scalar_one() > 0
             loaded = await load_subject(db, user_id, subject)  # permission-checked; not visible → NotFound
-            facts = await MemoryService(db).recall(user_id, text)
-        verdict = guardrails.classify_request(text, has_subject=loaded is not None or has_history)
+            project = await build_project_context(db, user_id, project_id, text)  # membership re-checked every turn
+            memory = MemoryService(db)
+            remembering = await memory.enabled(user_id)
+            facts = await memory.recall(user_id, text, project_id=project_id) if remembering else []
+        verdict = guardrails.classify_request(text, has_subject=loaded is not None or has_history or project is not None)
         if verdict.off_topic and len(text) <= 8000 and await self.on_topic(text):  # the keyword pre-check was unsure; the model decides
             verdict = guardrails.InputVerdict(True)
         parent = await self._parent_for(sid, parent_id, edit_of)
@@ -145,38 +166,58 @@ class AskService:
             return {"message_id": str(mid), "refused": True}
 
         ctx = AppContext(user_id, project_id, session_id=sid, mode="ask", has_subject=loaded is not None)
-        ctx.trusted_context = [text, json.dumps((loaded or {}).get("summary", {}), default=str), *facts, instructions.REFERENCE_SHEET]
+        ctx.trusted_context = [text, json.dumps((loaded or {}).get("summary", {}), default=str), *facts, instructions.REFERENCE_SHEET,
+                               *(project.trusted() if project else [])]  # fmt: skip
         ctx.extra_instructions = format_subject(loaded) and "\n\n" + format_subject(loaded)
-        ctx.extra_instructions += format_for_instructions(facts)
+        ctx.extra_instructions += (project.as_instructions() if project else "") + format_for_instructions(facts)
         answer, usage = None, (0, 0)
         bad_numbers = 0
+        rec = StepRecorder()
+        provider_retries = 0
         for attempt in range(3):  # output guardrail: retry with a corrective instruction, then refuse
             blocked = None
-            try:
-                async for kind, val in self.runner.stream(ctx, AgentSession(sid, tip=parent, exclude=user_msg, branch=True), text, stricter=attempt >= 1):
-                    if kind == "token":
-                        await out({"type": "chat.token", "session_id": str(sid), "text": val})
-                    elif kind == "tool_call":
-                        await out({"type": "chat.tool_call", "session_id": str(sid), **val})
-                    elif kind == "usage":
-                        usage = val
-                    elif kind == "final":
-                        answer = val
-                    elif kind == "blocked":
-                        blocked = val
-            except AppError:
-                raise
-            except Exception:  # model provider unreachable or misconfigured: the turn fails, the socket stays up
-                log.exception("ask: model call failed")
-                await out({"type": "chat.error", "session_id": str(sid), "code": "model_unavailable",
-                           "message": "The AI model could not be reached. Check the model configuration and credentials, then try again."})  # fmt: skip
-                return {"session_id": str(sid), "error": "model_unavailable"}
+            while True:  # a dropped connection is retried here without using up a guardrail attempt
+                try:
+                    async for kind, val in self.runner.stream(ctx, AgentSession(sid, tip=parent, exclude=user_msg, branch=True), text, stricter=attempt >= 1):
+                        if kind == "token":
+                            rec.token(val)
+                            await out({"type": "chat.token", "session_id": str(sid), "text": val})
+                        elif kind == "tool_call":
+                            rec.tool(val.get("tool", ""))
+                            await out({"type": "chat.tool_call", "session_id": str(sid), **val})
+                        elif kind == "plan":
+                            rec.plan(val)
+                            await out({"type": "chat.plan", "session_id": str(sid), "items": val})
+                        elif kind == "usage":
+                            usage = val
+                        elif kind == "final":
+                            answer = val
+                        elif kind == "blocked":
+                            blocked = val
+                    break
+                except AppError:
+                    raise
+                except Exception as exc:  # model provider unreachable or misconfigured
+                    if is_transient(exc) and provider_retries < PROVIDER_RETRIES:
+                        provider_retries += 1
+                        log.warning("ask: transient model error (%s); retry %d of %d", type(exc).__name__, provider_retries, PROVIDER_RETRIES)
+                        answer, blocked = None, None
+                        rec.reset("retry")
+                        await out({"type": "chat.reset", "session_id": str(sid), "reason": "retry"})  # drop the half-streamed draft
+                        await asyncio.sleep(RETRY_BACKOFF_S * provider_retries)
+                        continue
+                    log.exception("ask: model call failed")  # the turn fails, the socket stays up
+                    await out({"type": "chat.error", "session_id": str(sid), "code": "model_unavailable",
+                               "message": "The AI model could not be reached. Check the model configuration and credentials, then try again."
+                               if not is_transient(exc) else "The AI model kept dropping the connection. Try again in a moment."})  # fmt: skip
+                    return {"session_id": str(sid), "error": "model_unavailable"}
             if blocked == "input":
                 answer = AskAnswer(text=guardrails.REFUSALS["off_topic"], confidence="low")
                 break
             if blocked == "output":
                 ctx.force_tool = True
                 answer = None
+                rec.reset("unverified")
                 await out({"type": "chat.reset", "session_id": str(sid), "reason": "unverified"})  # the discarded draft was already streamed
                 ctx.tool_results = ctx.tool_results  # keep what tools returned; the retry may use it
                 continue
@@ -185,6 +226,7 @@ class AskService:
                     log.info("ask: model returned a plan instead of an answer; retrying")
                     ctx.extra_instructions += "\n\n" + guardrails.PLAN_RETRY
                     ctx.force_tool = True
+                    rec.reset("plan")
                     await out({"type": "chat.reset", "session_id": str(sid), "reason": "plan"})
                     answer = None
                     continue
@@ -196,6 +238,7 @@ class AskService:
                 ctx.force_tool = True
                 log.info("output guardrail: %d untraced numbers %s in %r", len(v.untraced), v.untraced, answer.text[:400])
                 answer = None
+                rec.reset("unverified")
                 await out({"type": "chat.reset", "session_id": str(sid), "reason": "unverified"})
                 bad_numbers += 1
                 if bad_numbers >= 2:  # one corrective retry for untraced numbers, then refuse
@@ -205,12 +248,17 @@ class AskService:
         elif not ctx.tool_results and answer.confidence == "high":
             answer = answer.model_copy(update={"confidence": "medium"})  # nothing was looked up, so "high" is unearned
         citations = self._citations(answer, ctx)
-        mid = await self._store(sid, "assistant", answer.text, citations, answer.confidence, parent=user_msg, tokens=usage)
+        steps, thought_ms = rec.finish(ctx.tool_log)
+        mid = await self._store(sid, "assistant", answer.text, citations, answer.confidence, parent=user_msg, tokens=usage,
+                                steps=steps, thought_ms=thought_ms)  # fmt: skip
+        await self._trace(sid, mid, ctx.tool_log)
+        await usage_service.record(user_id, "ask", self.s.bedrock_model_id, usage[0], usage[1], session_id=sid)
         async with session_scope() as db:
-            db.add(TokenUsage(user_id=user_id, session_id=sid, model=self.s.bedrock_model_id, tokens_in=usage[0], tokens_out=usage[1]))
-            await MemoryService(db).update_from_turn(user_id, text, sid)  # facts come from the user's own words only
+            if remembering:  # facts come from the user's own words only, and stay in this chat's project
+                await MemoryService(db).update_from_turn(user_id, text, sid, project_id)
             await emit(db, user_id, "chat.done", {"session_id": str(sid), "message_id": str(mid)})
-        await out({"type": "chat.done", "message_id": str(mid), "session_id": str(sid), "citations": citations, "confidence": answer.confidence, "text": answer.text})
+        await out({"type": "chat.done", "message_id": str(mid), "session_id": str(sid), "citations": citations, "confidence": answer.confidence,
+                   "text": answer.text, "steps": steps, "thought_ms": thought_ms})  # fmt: skip
         return {"message_id": str(mid), "session_id": str(sid)}
 
     @staticmethod
@@ -226,13 +274,26 @@ class AskService:
                 out.append(hit)
         return out
 
-    async def _store(self, sid: uuid.UUID, role: str, content: str, citations, confidence, parent: uuid.UUID | None = None, tokens: tuple[int, int] | None = None) -> uuid.UUID:
+    async def _store(self, sid: uuid.UUID, role: str, content: str, citations, confidence, parent: uuid.UUID | None = None,
+                     tokens: tuple[int, int] | None = None, steps: list[dict] | None = None, thought_ms: int | None = None) -> uuid.UUID:
         async with session_scope() as db:
             m = ChatMessage(session_id=sid, role=role, content=content, citations=citations, confidence=confidence, parent_id=parent,
-                            tokens_in=tokens[0] if tokens else None, tokens_out=tokens[1] if tokens else None)  # fmt: skip
+                            tokens_in=tokens[0] if tokens else None, tokens_out=tokens[1] if tokens else None,
+                            steps=steps or None, thought_ms=thought_ms)  # fmt: skip
             db.add(m)
             await db.flush()
             return m.id
+
+    @staticmethod
+    async def _trace(sid: uuid.UUID, message_id: uuid.UUID, tool_log: list[dict]) -> None:
+        """Every tool call of the turn, as it ran: arguments, a result summary, time taken. The run-details
+        view and audits read these; the model's own words are in the message."""
+        if not tool_log:
+            return
+        async with session_scope() as db:
+            for e in tool_log[:100]:
+                db.add(ToolCall(session_id=sid, message_id=message_id, tool=e["tool"], args=e.get("args") or {}, status="done" if e.get("ok", True) else "error",
+                                result={"summary": e.get("result"), "detail": e.get("detail")}, duration_ms=e.get("ms")))  # fmt: skip
 
     async def _parent_for(self, sid: uuid.UUID, parent_id: uuid.UUID | None, edit_of: uuid.UUID | None) -> uuid.UUID | None:
         """Where a new user message hangs in the conversation tree. An edit is a sibling of the edited

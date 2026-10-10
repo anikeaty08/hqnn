@@ -38,6 +38,8 @@ class ChatMessage(IdMixin, CreatedAtMixin, Base):
     confidence: Mapped[str | None] = mapped_column(String(16))
     tokens_in: Mapped[int | None] = mapped_column(Integer)
     tokens_out: Mapped[int | None] = mapped_column(Integer)
+    steps: Mapped[list | None] = mapped_column(JSON)  # the answer's "Thinking": notes, tools (with what they looked up), re-checks
+    thought_ms: Mapped[int | None] = mapped_column(Integer)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
 
@@ -55,8 +57,10 @@ class ToolCall(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "tool_calls"
 
     session_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True)
+    message_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chat_messages.id", ondelete="SET NULL"), index=True)  # the answer it served
     agent_step_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_steps.id", ondelete="CASCADE"), index=True)
     tool: Mapped[str] = mapped_column(String(100), nullable=False)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
     args: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     result: Mapped[dict | None] = mapped_column(JSON)
     status: Mapped[str] = mapped_column(String(24), default="proposed", nullable=False, index=True)
@@ -109,6 +113,31 @@ class MemoryFact(IdMixin, CreatedAtMixin, Base):
     fact: Mapped[str] = mapped_column(Text, nullable=False)
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM), nullable=False)
     source_session_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chat_sessions.id", ondelete="SET NULL"))
+    # None = personal (recalled everywhere); a project id = learned in that project, recalled only there
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+
+
+class ProjectDocument(IdMixin, CreatedAtMixin, Base):
+    """Project knowledge: reference text the members add (notes, assay protocols, a target summary).
+    The assistants read it as data, never as instructions; the project's `ai_instructions` are the instructions."""
+
+    __tablename__ = "project_documents"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+
+
+class ProjectDocumentChunk(IdMixin, Base):
+    __tablename__ = "project_document_chunks"
+    __table_args__ = (UniqueConstraint("document_id", "chunk_no", name="uq_project_document_chunk"),)
+
+    document_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project_documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    chunk_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM), nullable=False)
 
 
 class TokenUsage(IdMixin, CreatedAtMixin, Base):
@@ -118,6 +147,7 @@ class TokenUsage(IdMixin, CreatedAtMixin, Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     session_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chat_sessions.id", ondelete="SET NULL"))
     model: Mapped[str] = mapped_column(String(200), nullable=False)
+    source: Mapped[str] = mapped_column(String(24), default="ask", server_default="ask", nullable=False)  # ask | relevance | discovery
     tokens_in: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     tokens_out: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 

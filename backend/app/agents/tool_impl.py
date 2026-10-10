@@ -90,9 +90,9 @@ async def search_literature(ctx: AppContext, query: str, k: int = 5) -> dict:
     ctx.citations.extend({"kind": "literature", "id": h["citation"], "title": h["title"], "url": h["url"]} for h in hits)
     if hits:
         return {"label": UNTRUSTED, "source": "literature_index", "results": [{"citation": h["citation"], "title": h["title"], "year": h["year"], "excerpt": h["text"][:600], "score": h["score"]} for h in hits]}
-    # The local PubMed index has gaps; fall back to a live web search instead of returning nothing.
-    web = await search_web(ctx, query, k)
-    return {**web, "source": "web_fallback"}
+    # No automatic fallback: the model sees that the index had nothing and chooses its next source itself.
+    return {"source": "literature_index", "results": [],
+            "note": "the platform's literature index has nothing on this query; pubmed_search (live PubMed) and search_web are available if you need them"}
 
 
 async def search_web(ctx: AppContext, query: str, k: int = 5) -> dict:
@@ -130,13 +130,39 @@ READ_IMPLS: dict[str, Any] = {
 async def safe_call(ctx: AppContext, name: str, args: dict) -> dict:
     """Run a read tool; user-level errors come back as data the model can read and adapt to,
     instead of crashing the turn."""
+    import json
+    import time
+
+    from app.agents.steps import arg_summary, result_summary
+
+    t0 = time.perf_counter()
     try:
         res = await READ_IMPLS[name](ctx, **args)
     except AppError as exc:
         res = {"error": exc.code, "message": exc.message}
     except TypeError as exc:
         res = {"error": "bad_arguments", "message": str(exc)}
-    import json
-
+    ms = int((time.perf_counter() - t0) * 1000)
     ctx.tool_results.append(json.dumps(res, default=str))
+    ctx.tool_log.append({"tool": name, "args": _short(args), "detail": arg_summary(args), "result": result_summary(res),
+                         "ok": not (isinstance(res, dict) and res.get("error")), "ms": ms})  # fmt: skip
     return res
+
+
+def _short(args: dict) -> dict:
+    """Arguments as recorded in the trace: long strings and lists cut, so a trace row stays small."""
+    out = {}
+    for k, v in args.items():
+        if isinstance(v, str) and len(v) > 300:
+            v = v[:300] + "…"
+        elif isinstance(v, list) and len(v) > 10:
+            v = [*v[:10], f"… {len(v) - 10} more"]
+        out[k] = v
+    return out
+
+
+# The rest of the toolkit (app/agents/toolkit/): workspace awareness, exact chemistry, public science
+# databases, model insight and the agent's task list. Same contract: (ctx, **args) -> JSON-ready dict.
+from app.agents.toolkit import IMPLS as _TOOLKIT  # noqa: E402
+
+READ_IMPLS.update(_TOOLKIT)
