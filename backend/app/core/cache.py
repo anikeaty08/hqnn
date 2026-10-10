@@ -66,6 +66,10 @@ class RedisCache:
         self.url, self.timeout = url, timeout
         self._clients: dict[int, Any] = {}  # an asyncio Redis client belongs to one event loop
 
+    def client(self):
+        """The Redis client for this event loop (shared with the rate limiter)."""
+        return self._client()
+
     def _client(self):
         loop = id(asyncio.get_running_loop())
         c = self._clients.get(loop)

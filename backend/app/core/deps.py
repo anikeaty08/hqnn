@@ -16,13 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.core.db import get_db
 from app.core.errors import Forbidden, NotFound, Unauthorized
-from app.core.security import SlidingWindowLimiter, hash_secret, looks_like_api_key, verify_jwt
+from app.core.ratelimit import SharedLimiter
+from app.core.security import hash_secret, looks_like_api_key, verify_jwt
 from app.models.core import Project, ProjectMember, User
 from app.models.support import ApiKey
 from app.services.auth import check_session
 
 ROLE_RANK = {"viewer": 1, "editor": 2, "owner": 3}
-_api_limiter = SlidingWindowLimiter(get_settings().api_rate_limit_per_minute)
+_api_limiter = SharedLimiter("api", get_settings().api_rate_limit_per_minute)  # one limit across every API task
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +73,7 @@ async def get_user(
         ).scalar_one_or_none()
         if row is None:
             raise Unauthorized("invalid API key")
-        _api_limiter.check(f"key:{row.id}")  # rate-limit per API key
+        await _api_limiter.check(f"key:{row.id}")  # rate-limit per API key
         await db.execute(update(ApiKey).where(ApiKey.id == row.id).values(last_used_at=datetime.now(UTC)))
         return CurrentUser(row.user_id, "", "api_key")
     if not authorization or not authorization.lower().startswith("bearer "):
@@ -80,7 +81,7 @@ async def get_user(
     claims = verify_jwt(authorization[7:])
     user = await _upsert_user(db, claims.sub, claims.email, claims.name)
     session_id = await check_session(db, claims.sid, user.id) if claims.sid else None
-    _api_limiter.check(f"user:{user.id}")
+    await _api_limiter.check(f"user:{user.id}")
     request.state.user_id = user.id
     return CurrentUser(user.id, user.email, "jwt", session_id)
 
