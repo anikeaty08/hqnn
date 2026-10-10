@@ -98,9 +98,9 @@ async def test_descriptors_constraints_and_standardisation(users):
 async def test_substructure_and_similarity_search(client, users):
     ctx = ctx_for(users["alice"])
     sub = await IMPLS["substructure_search"](ctx, smarts="c1ccccc1C(=O)O", scope="approved_drugs")
-    assert sub["matches"] >= 1 and any("aspirin" == r["name"] for r in sub["results"])
+    assert sub["matches"] >= 1 and any(r["name"] == "acetylsalicylic acid" for r in sub["results"])
     sim = await IMPLS["similarity_search"](ctx, smiles="CC(=O)Oc1ccccc1C(=O)O", scope="approved_drugs", k=3)
-    assert sim["results"][0]["name"] == "aspirin" and sim["results"][0]["similarity"] == 1.0
+    assert sim["results"][0]["name"] == "acetylsalicylic acid" and sim["results"][0]["similarity"] == 1.0
     with pytest.raises(Invalid):
         await IMPLS["substructure_search"](ctx, smarts="c1ccccc1", scope="project")  # no project in scope
     with pytest.raises(Invalid):

@@ -135,7 +135,9 @@ class ProjectService:
         await audit.record(self.db, user_id, entity, entity_id, "restore")
 
     async def _load_trashable(self, user_id, entity, entity_id, include_deleted: bool = False):
-        model = TRASHABLE[entity]
+        model = TRASHABLE.get(entity)
+        if model is None:  # an unknown type is a bad request, never a server error
+            raise Invalid(f"{entity!r} cannot be restored or deleted; trashable types: {sorted(TRASHABLE)}")
         row = (await self.db.execute(select(model).where(model.id == entity_id))).scalar_one_or_none()
         if row is None:
             raise NotFound(f"{entity} not found")

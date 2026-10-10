@@ -44,11 +44,33 @@ class Report:
     similar_drugs: list[dict]
     warnings: list[str] = field(default_factory=list)
     disclaimer: str = DISCLAIMER
+    input_smiles: str | None = None  # exactly what was entered (or looked up by name), before cleaning
+    rejection: dict | None = None  # set when the models cannot score this structure: why, and what to try
 
     def as_dict(self) -> dict:
         from dataclasses import asdict
 
         return asdict(self)
+
+
+REJECTIONS = {
+    "too_small": ("Too small to score", "has only {heavy} heavy atom(s) after cleaning, and the models are trained on drug-like molecules of at least 3"),
+    "too_large": ("Too large to score", "has more than 100 heavy atoms; the models are trained on small molecules"),
+    "mol_weight_over_limit": ("Too heavy to score", "is heavier than 1,000 Da; the models are trained on small molecules"),
+    "non_organic_element": ("Contains elements the models do not know", "contains elements outside the organic set (C, H, N, O, F, P, S, Cl, Br, I)"),
+    "standardisation_failed": ("Could not be cleaned", "could not be standardised, so there is no reliable structure to score"),
+    "unparseable": ("Not a valid structure", "could not be read as a chemical structure"),
+}  # fmt: skip
+
+
+def explain_rejection(code: str, typed: str | None, cleaned: str, heavy: int) -> dict:
+    """Plain language for a structure the models refuse: what we understood and what to try instead."""
+    title, why = REJECTIONS.get(code, ("Cannot be scored", "cannot be scored by the models"))
+    parts = [f"The structure {why.format(heavy=heavy)}."]
+    if typed and typed.strip() != cleaned:
+        parts.insert(0, f"You entered {typed.strip()}. The platform keeps the largest organic fragment of a salt or mixture, which left {cleaned}.")
+    return {"code": code, "title": title, "message": " ".join(parts), "heavy_atoms": heavy,
+            "hint": "Enter the organic active molecule: a drug name (e.g. caffeine), or a SMILES for the compound itself rather than its salt or an inorganic form."}  # fmt: skip
 
 
 MODEL_NAMES = {"quantum": "hqnn", "classical": "hqnn-classical"}  # registry names of the two ensembles
@@ -142,9 +164,13 @@ class PredictionService:
         primary = "classical" if model == "classical" else "quantum"
         pred = await self._predict_cached(mol_row.canonical_smiles, primary)
         twin = await self._predict_cached(mol_row.canonical_smiles, "classical") if model == "both" else None
-        warnings = list(pred.warnings) if pred else [f"no production {primary} model is available: showing RDKit-computed values only"]
-        if model == "both" and twin is None:
-            warnings.append("no production classical model is available for the side-by-side comparison")
+        rejected = next((w.split(": ", 1)[1] for w in (pred.warnings if pred else []) if w.startswith("rejected: ")), None)
+        if rejected:  # the models are fine; this structure is the problem, and the page explains why
+            warnings = [w for w in pred.warnings if not w.startswith("rejected: ")]
+        else:
+            warnings = list(pred.warnings) if pred else [f"no production {primary} model is available: showing RDKit-computed values only"]
+            if model == "both" and twin is None:
+                warnings.append("no production classical model is available for the side-by-side comparison")
 
         model_row = await self._production_model(primary)
         run = PredictionRun(molecule_id=mol_row.id, model_id=model_row.id if model_row else None, requested_by=user_id, project_id=project_id,
@@ -187,8 +213,11 @@ class PredictionService:
             model_version=model_row.version if model_row else None, computed=computed, predictions=predictions,
             evidence={"experimental": await self.experimental(mol_row.id)}, constraints=constraints_out,
             similar_drugs=[{"name": n.name, "smiles": n.smiles, "similarity": round(n.similarity, 3)} for n in similarity.nearest(mol_row.canonical_smiles, 5)],
-            warnings=warnings,
+            warnings=warnings, input_smiles=smiles.strip(),
         )  # fmt: skip
+        if rejected:
+            report.rejection = explain_rejection(rejected, smiles, mol_row.canonical_smiles, mol.GetNumHeavyAtoms())
+            report.similar_drugs = []  # "nearest drugs" to an ion or a fragment are all 0% and mean nothing
         if pred and pred.qed_check:
             report.computed["qed_check"] = pred.qed_check
         return report

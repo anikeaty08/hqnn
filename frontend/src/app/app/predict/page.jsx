@@ -149,6 +149,29 @@ function Gauge({ value, max = 1, text, caption, invert = false }) {
   );
 }
 
+/** A structure the models cannot score: say so plainly instead of showing a report of zeros. */
+function Refused({ r }) {
+  const rej = r.rejection;
+  return (
+    <Panel caption="Cannot be scored" title={rej.title}>
+      <div className="grid gap-8 lg:grid-cols-[1fr_1.1fr]">
+        <dl className="space-y-4 text-[13px]">
+          <div><dt className="caption text-[9px] text-taupe">You entered</dt><dd className="mt-1 break-all font-mono text-ink/85">{r.input_smiles || '—'}</dd></div>
+          <div><dt className="caption text-[9px] text-taupe">The platform understood</dt><dd className="mt-1 break-all font-mono text-ink/85">{r.smiles}</dd></div>
+          <div><dt className="caption text-[9px] text-taupe">Heavy atoms</dt><dd className="mt-1 font-mono text-ink/85">{rej.heavy_atoms}</dd></div>
+        </dl>
+        <div>
+          <p className="text-[15px] leading-relaxed text-ink/85">{rej.message}</p>
+          <p className="mt-4 text-[14px] leading-relaxed text-taupe">{rej.hint}</p>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <Btn size="sm" variant="outline" as={Link} href={`/app/ask?molecule=${r.molecule_id}`}>Ask AI about it</Btn>
+          </div>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
 function Report({ report: r, model, setId, onStudio }) {
   const toast = useToast();
   const { project, projectId } = useWorkspace();
@@ -171,6 +194,8 @@ function Report({ report: r, model, setId, onStudio }) {
   const [addBoard, boardState] = useAction(() => api(`/projects/${projectId}/molecules`, { method: 'POST', body: { smiles: r.smiles } }), {
     onSuccess: () => toast(`Added to ${project?.name}'s board`),
   });
+
+  if (r.rejection) return <Refused r={r} />;
 
   return (
     <Stagger className="space-y-6" deps={[r.run_id]}>

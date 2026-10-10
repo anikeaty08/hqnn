@@ -495,7 +495,7 @@ async def test_agent_tools_return_errors_as_data_and_record_tool_results_for_the
     web = await safe_call(ctx, "search_web", {"query": "CC(=O)Oc1ccccc1C(=O)O is toxic"})
     assert web["error"] == "invalid" and "structure" in web["message"]
     good = await safe_call(ctx, "similar_drugs", {"smiles": "CC(=O)Oc1ccccc1C(=O)O", "k": 2})
-    assert good["neighbours"][0]["name"] == "aspirin" and len(ctx.tool_results) == 3
+    assert good["neighbours"][0]["name"] == "acetylsalicylic acid" and len(ctx.tool_results) == 3
     cmp_ = await safe_call(ctx, "compare_molecules", {"smiles": ["CCO", "CCN"], "reference": "CC(=O)O"})
     assert set(cmp_["molecules"]) == {"CCO", "CCN", "CC(=O)O"} and "qed_exact" in cmp_["molecules"]["CCO"]
     assert (await safe_call(ctx, "compare_molecules", {"smiles": []}))["error"] == "invalid"

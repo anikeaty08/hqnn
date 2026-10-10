@@ -146,7 +146,7 @@ async def test_predict_without_a_model_returns_exact_rdkit_values_and_says_so(cl
     rep = r.json()
     assert rep["computed"]["values"]["mol_weight"] == pytest.approx(180.16, abs=0.01) and rep["predictions"] == {}
     assert any("no production" in w for w in rep["warnings"]) and rep["disclaimer"].startswith("Predictions are screening aids")
-    assert rep["similar_drugs"][0]["name"] == "aspirin" and rep["computed"]["rules"]["lipinski"]["passed"]
+    assert rep["similar_drugs"][0]["name"] == "acetylsalicylic acid" and rep["computed"]["rules"]["lipinski"]["passed"]
     board = (await client.get(f"/projects/{pid}/board", headers=A)).json()
     assert board["columns"]["screened"][0]["name"] == "aspirin"  # a prediction moves it to 'screened' automatically
     assert (await client.post("/predict", json={"smiles": "nope"}, headers=A)).status_code == 422
@@ -388,3 +388,28 @@ async def test_delete_account_purges_owned_projects_and_logs_it(client):
 
 async def test_openapi_hidden_in_production_only(client):
     assert (await client.get("/openapi.json")).status_code == 200
+
+
+async def test_trash_routes_reject_an_unknown_entity_type_with_a_422_not_a_500(client, users):
+    some_id = uuid.uuid4()
+    for method, url in (("post", f"/projects/trash/nonsense/{some_id}/restore"), ("delete", f"/projects/trash/nonsense/{some_id}")):
+        r = await getattr(client, method)(url, headers=A)
+        assert r.status_code == 422 and r.json()["error"]["code"] == "invalid", (method, r.status_code, r.text)
+
+
+async def test_a_structure_the_models_refuse_gets_an_explanation_not_a_fake_report(client, users, fake_engine):
+    from app.ml.inference import MoleculePrediction
+
+    typed = "[O-2].[Na+].[Na+]"  # what PubChem returns for "sodium oxide"
+    real = fake_engine.predict
+    fake_engine.predict = lambda smiles: ([MoleculePrediction(smiles[0], "", False, 0.0, "v1", warnings=["rejected: too_small"])] if "Na" in smiles[0] else real(smiles))
+    r = await client.post("/predict", json={"smiles": typed, "name": "sodium oxide"}, headers=A)
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    rej = rep["rejection"]
+    assert rej["code"] == "too_small" and rej["title"] == "Too small to score" and rej["heavy_atoms"] == 1
+    assert typed in rej["message"] and rep["smiles"] in rej["message"] and "largest organic fragment" in rej["message"]
+    assert rep["input_smiles"] == typed and rep["similar_drugs"] == [] and rep["predictions"] == {}
+    assert not any("rejected" in w or "no production" in w for w in rep["warnings"])  # no misleading warnings
+    ok = (await client.post("/predict", json={"smiles": "CCO"}, headers=A)).json()
+    assert ok["rejection"] is None and ok["similar_drugs"]
