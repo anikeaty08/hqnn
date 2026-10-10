@@ -42,6 +42,22 @@ async def me(user: User_, db: Db) -> dict:
     return {**profile(row), "auth": user.via, "session_id": str(user.session_id) if user.session_id else None}
 
 
+class AlertsIn(BaseModel):
+    email_alerts: bool
+
+
+@router.get("/me/notifications")
+async def notification_settings(user: User_, db: Db) -> dict:
+    return {"email_alerts": (await db.get(User, user.id)).email_alerts}
+
+
+@router.put("/me/notifications")
+async def set_notification_settings(body: AlertsIn, user: User_, db: Db) -> dict:
+    """Email when a long job (screening, generation, docking, training, a Discovery campaign) finishes."""
+    (await db.get(User, user.id)).email_alerts = body.email_alerts
+    return {"email_alerts": body.email_alerts}
+
+
 @router.patch("/me")
 async def update_me(body: ProfileIn, user: User_, db: Db) -> dict:
     """Change the display name (the greeting and every "by" label use it)."""

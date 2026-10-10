@@ -12,6 +12,7 @@ import { Icon } from '../../../components/app/icons';
 import { useWorkspace } from '../../../components/app/workspace';
 import { MemoryPanel } from '../../../components/settings/MemoryPanel';
 import { UsagePanel } from '../../../components/settings/UsagePanel';
+import { NotificationsPanel } from '../../../components/settings/NotificationsPanel';
 
 const signedInWith = (me) => (me?.auth === 'api_key' ? 'API key' : me?.has_password ? 'Email and password' : 'Development sign-in');
 
@@ -220,7 +221,7 @@ export default function SettingsPage() {
       <PageHeader eyebrow="Account" title={me?.name ? me.name : 'Your account'} description="Your profile, password, AI usage, memory, signed-in devices and API keys." />
       <div className="grid items-start gap-6 xl:grid-cols-2">
         <div className="space-y-6"><Profile /><Password /><MemoryPanel /></div>
-        <div className="space-y-6"><UsagePanel /><Sessions /><ApiKeys /></div>
+        <div className="space-y-6"><UsagePanel /><NotificationsPanel /><Sessions /><ApiKeys /></div>
       </div>
       <DangerZone />
     </div>

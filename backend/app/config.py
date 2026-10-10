@@ -71,6 +71,19 @@ class Settings(BaseSettings):
     ws_rate_limit_per_minute: int = 240
     ws_ping_seconds: int = 25
     trash_retention_days: int = 30
+
+    # job alerts by email (app/clients/email.py)
+    email_backend: Literal["none", "console", "smtp", "resend", "ses"] = "console"
+    email_from: str = "EntangleBio <alerts@entangle.bio>"
+    email_min_job_seconds: int = 60  # only jobs that ran at least this long send an email (short ones would be noise)
+    app_url: str = "http://localhost:3000"  # links in emails
+    smtp_host: str = "localhost"
+    smtp_port: int = 1025
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_starttls: bool = False
+    ses_region: str = ""
+    resend_api_key: str = ""
     upload_retention_days: int = 30
 
 
