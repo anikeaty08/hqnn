@@ -1,6 +1,10 @@
 """`AgentSession`: the Agents SDK's session interface implemented on our own tables
 (ai-agents.md "Memory"). An edit or delete changes what the *next turn sees*, and a reconnect
-replays from the database, because history lives in `chat_messages`, not in the SDK."""
+replays from the database, because history lives in `chat_messages`, not in the SDK.
+
+A conversation is a tree: every message points at the one it answers (`parent_id`), and editing a
+message starts a sibling branch. The model sees only the branch being continued — the chain of
+parents from `tip` back to the root — never a discarded version."""
 
 from __future__ import annotations
 
@@ -31,10 +35,13 @@ class AgentSession:
 
     session_settings = None
 
-    def __init__(self, session_id: uuid.UUID, branch_from: uuid.UUID | None = None, exclude: uuid.UUID | None = None):
+    def __init__(self, session_id: uuid.UUID, tip: uuid.UUID | None = None, exclude: uuid.UUID | None = None, branch: bool = False):
         self.session_id = str(session_id)
         self._sid = session_id
-        self.branch_from = branch_from  # edit-and-resend / regenerate: history ends at this message
+        # branch=True: history is the parent chain ending at `tip` (None = a new root, no history).
+        # branch=False: every live message in time order (tools and tests that read a whole session).
+        self.tip = tip
+        self.branch = branch
         # The turn's own user message is already stored (so it can be edited/deleted); the SDK passes
         # it as the *new input*, so history must not repeat it or the model would see it twice.
         self.exclude = exclude
@@ -42,31 +49,23 @@ class AgentSession:
     async def get_items(self, limit: int | None = None) -> list[dict]:
         async with session_scope() as db:
             rows = (await db.execute(select(ChatMessage).where(ChatMessage.session_id == self._sid, ChatMessage.deleted_at.is_(None)).order_by(ChatMessage.created_at, ChatMessage.id))).scalars().all()
-        items = []
-        for r in rows:
-            if r.role not in KEEP_ROLES or r.id == self.exclude:
-                continue
-            items.append({"role": r.role, "content": r.content, "_message_id": str(r.id)})
-            if self.branch_from and r.id == self.branch_from:
-                break
-        items = [{k: v for k, v in i.items() if not k.startswith("_")} for i in items]
+        if self.branch:
+            by_id = {r.id: r for r in rows}
+            chain, cur, seen = [], by_id.get(self.tip) if self.tip else None, set()
+            while cur is not None and cur.id not in seen:
+                seen.add(cur.id)
+                chain.append(cur)
+                cur = by_id.get(cur.parent_id) if cur.parent_id else None
+            rows = list(reversed(chain))
+        items = [{"role": r.role, "content": r.content} for r in rows if r.role in KEEP_ROLES and r.id != self.exclude]
         return items[-limit:] if limit else items
 
     async def add_items(self, items: list[dict]) -> None:
-        """Only user/assistant text is history. Tool traffic is recorded in `tool_calls` by the hooks
-        and is not replayed (it would bloat context and could carry untrusted text forward)."""
-        async with session_scope() as db:
-            last = (await db.execute(select(ChatMessage).where(ChatMessage.session_id == self._sid, ChatMessage.deleted_at.is_(None)).order_by(ChatMessage.created_at.desc()).limit(1))).scalar_one_or_none()
-            for it in items:
-                role, text = it.get("role"), _text_of(it)
-                if role not in KEEP_ROLES or not text:
-                    continue
-                if last is not None and last.role == role and last.content == text:
-                    continue  # the service already stored this turn
-                m = ChatMessage(session_id=self._sid, parent_id=last.id if last else None, role=role, content=text)
-                db.add(m)
-                await db.flush()
-                last = m
+        """Deliberately a no-op. The SDK calls this after every run, including runs whose answer a
+        guardrail then discards; storing them put raw JSON and abandoned drafts ("I'll look up...")
+        into the history the model rereads. `AskService` is the only writer: one user message and
+        one final answer per turn."""
+        return None
 
     async def pop_item(self) -> dict | None:
         async with session_scope() as db:
@@ -82,4 +81,4 @@ class AgentSession:
                 m.deleted_at = utcnow()
 
 
-_ = json
+_ = (json, _text_of)

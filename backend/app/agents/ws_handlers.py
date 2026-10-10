@@ -44,9 +44,9 @@ async def _out(conn: Connection, frame: dict) -> None:
 @handler("chat.send")
 async def chat_send(conn: Connection, f: p.ChatSend) -> None:
     try:
-        await ask_service().send(conn.user_id, f.text, f.session_id, f.subject, None, lambda fr: _out(conn, fr))
-    except AppError as exc:
-        _err(conn, exc)
+        await ask_service().send(conn.user_id, f.text, f.session_id, f.subject, None, lambda fr: _out(conn, fr), parent_id=f.parent_id, edit_of=f.edit_of)
+    except AppError as exc:  # addressed to the chat it belongs to, so a parallel chat is not interrupted
+        conn.offer({"type": "chat.error", "session_id": str(f.session_id) if f.session_id else None, "code": exc.code, "message": exc.message})
 
 
 @handler("chat.edit")

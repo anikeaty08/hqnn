@@ -16,7 +16,7 @@ from typing import Any, Protocol
 
 from sqlalchemy import func, select
 
-from app.agents import guardrails, instructions
+from app.agents import guardrails, instructions, relevance
 from app.agents.context import AppContext
 from app.agents.memory import MemoryService, format_for_instructions
 from app.agents.session import AgentSession
@@ -62,6 +62,8 @@ class SdkRunner:
         try:
             result = Runner.run_streamed(agent, user_text, context=ctx, max_turns=get_settings().ask_max_turns, session=session)
             async for ev in result.stream_events():
+                if ev.type == "raw_response_event" and getattr(ev.data, "type", "") == "response.created":
+                    streamer.reset()  # a new model response: a new JSON answer to extract text from
                 if ev.type == "raw_response_event" and isinstance(ev.data, ResponseTextDeltaEvent):
                     piece = streamer.feed(ev.data.delta)
                     if piece:
@@ -69,6 +71,7 @@ class SdkRunner:
                 while events:
                     k, p = events.pop(0)
                     if k == "chat.tool_call":
+                        streamer.reset()
                         yield "tool_call", p
             final = result.final_output
             usage = result.context_wrapper.usage
@@ -92,27 +95,33 @@ async def daily_tokens(user_id: uuid.UUID) -> int:
 
 
 class AskService:
-    def __init__(self, runner: AskRunner | None = None):
+    def __init__(self, runner: AskRunner | None = None, on_topic=None):
         self.runner = runner or SdkRunner()
+        self.on_topic = on_topic or relevance.llm_on_topic
         self.s = get_settings()
 
     async def _session(self, user_id: uuid.UUID, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None) -> uuid.UUID:
+        """The client names a new chat with its own UUID before the first message (as ChatGPT/Claude do),
+        so every frame is addressed to one chat from the start and two chats can never be confused.
+        An id that already exists must belong to this user; otherwise it is "not found", never revealed."""
         async with session_scope() as db:
             if session_id is not None:
-                cs = (await db.execute(select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id, ChatSession.deleted_at.is_(None)))).scalar_one_or_none()
-                if cs is None:
-                    raise NotFound("chat session not found")
-                return cs.id
+                cs = (await db.execute(select(ChatSession).where(ChatSession.id == session_id))).scalar_one_or_none()
+                if cs is not None:
+                    if cs.user_id != user_id or cs.deleted_at is not None:
+                        raise NotFound("chat session not found")
+                    return cs.id
             if project_id is not None:
                 await require_project(db, user_id, project_id, "viewer")
-            cs = ChatSession(user_id=user_id, project_id=project_id, subject_kind=(subject or {}).get("kind"),
+            cs = ChatSession(id=session_id or uuid.uuid4(), user_id=user_id, project_id=project_id, subject_kind=(subject or {}).get("kind"),
                              subject_id=uuid.UUID(subject["id"]) if subject and subject.get("id") and subject.get("kind") != "chart" else None)  # fmt: skip
             db.add(cs)
             await db.flush()
             await audit.record(db, user_id, "chat_session", cs.id, "create")
             return cs.id
 
-    async def send(self, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None, out) -> dict:
+    async def send(self, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None, out,
+                   parent_id: uuid.UUID | None = None, edit_of: uuid.UUID | None = None) -> dict:
         """Run one turn. `out(frame: dict)` pushes frames to the user's socket (token streaming goes
         straight to the socket this task holds; it does not need NOTIFY)."""
         if await daily_tokens(user_id) >= self.s.daily_token_cap:
@@ -124,7 +133,10 @@ class AskService:
             loaded = await load_subject(db, user_id, subject)  # permission-checked; not visible → NotFound
             facts = await MemoryService(db).recall(user_id, text)
         verdict = guardrails.classify_request(text, has_subject=loaded is not None or has_history)
-        user_msg = await self._store(sid, "user", text, None, None)
+        if verdict.off_topic and len(text) <= 8000 and await self.on_topic(text):  # the keyword pre-check was unsure; the model decides
+            verdict = guardrails.InputVerdict(True)
+        parent = await self._parent_for(sid, parent_id, edit_of)
+        user_msg = await self._store(sid, "user", text, None, None, parent=parent)
         if not verdict.allowed:
             reply = guardrails.REFUSALS["injection" if verdict.injection else "off_topic"]
             await audit.record_standalone(user_id, "chat_session", sid, "input_blocked", {"injection": verdict.injection})
@@ -141,7 +153,7 @@ class AskService:
         for attempt in range(3):  # output guardrail: retry with a corrective instruction, then refuse
             blocked = None
             try:
-                async for kind, val in self.runner.stream(ctx, AgentSession(sid, exclude=user_msg), text, stricter=attempt >= 1):
+                async for kind, val in self.runner.stream(ctx, AgentSession(sid, tip=parent, exclude=user_msg, branch=True), text, stricter=attempt >= 1):
                     if kind == "token":
                         await out({"type": "chat.token", "session_id": str(sid), "text": val})
                     elif kind == "tool_call":
@@ -165,6 +177,7 @@ class AskService:
             if blocked == "output":
                 ctx.force_tool = True
                 answer = None
+                await out({"type": "chat.reset", "session_id": str(sid), "reason": "unverified"})  # the discarded draft was already streamed
                 ctx.tool_results = ctx.tool_results  # keep what tools returned; the retry may use it
                 continue
             if answer is not None:
@@ -172,7 +185,7 @@ class AskService:
                     log.info("ask: model returned a plan instead of an answer; retrying")
                     ctx.extra_instructions += "\n\n" + guardrails.PLAN_RETRY
                     ctx.force_tool = True
-                    await out({"type": "chat.reset", "session_id": str(sid)})
+                    await out({"type": "chat.reset", "session_id": str(sid), "reason": "plan"})
                     answer = None
                     continue
                 v = guardrails.check_output(answer.text, ctx.tool_results, ctx.trusted_context)
@@ -183,11 +196,14 @@ class AskService:
                 ctx.force_tool = True
                 log.info("output guardrail: %d untraced numbers %s in %r", len(v.untraced), v.untraced, answer.text[:400])
                 answer = None
+                await out({"type": "chat.reset", "session_id": str(sid), "reason": "unverified"})
                 bad_numbers += 1
                 if bad_numbers >= 2:  # one corrective retry for untraced numbers, then refuse
                     break
         if answer is None:
             answer = AskAnswer(text=guardrails.OUTPUT_REFUSAL, confidence="low")
+        elif not ctx.tool_results and answer.confidence == "high":
+            answer = answer.model_copy(update={"confidence": "medium"})  # nothing was looked up, so "high" is unearned
         citations = self._citations(answer, ctx)
         mid = await self._store(sid, "assistant", answer.text, citations, answer.confidence, parent=user_msg, tokens=usage)
         async with session_scope() as db:
@@ -202,10 +218,12 @@ class AskService:
         """Citations the model chose, restricted to sources a tool actually returned (a made-up
         citation is dropped), plus nothing it did not look up."""
         known = {c["id"]: c for c in ctx.citations}
+        by_url = {c["url"]: c for c in ctx.citations if c.get("url")}
         out = []
         for c in answer.citations:
-            if c.id in known:
-                out.append(known[c.id])
+            hit = known.get(c.id) or (by_url.get(c.url) if c.url else None)
+            if hit and hit not in out:
+                out.append(hit)
         return out
 
     async def _store(self, sid: uuid.UUID, role: str, content: str, citations, confidence, parent: uuid.UUID | None = None, tokens: tuple[int, int] | None = None) -> uuid.UUID:
@@ -215,6 +233,23 @@ class AskService:
             db.add(m)
             await db.flush()
             return m.id
+
+    async def _parent_for(self, sid: uuid.UUID, parent_id: uuid.UUID | None, edit_of: uuid.UUID | None) -> uuid.UUID | None:
+        """Where a new user message hangs in the conversation tree. An edit is a sibling of the edited
+        message (same parent), so the old version and its answer stay reachable. A reply names the
+        message it follows; with neither, it follows the newest message (older clients)."""
+        async with session_scope() as db:
+            if edit_of is not None:
+                m = (await db.execute(select(ChatMessage).where(ChatMessage.id == edit_of, ChatMessage.session_id == sid, ChatMessage.role == "user"))).scalar_one_or_none()
+                if m is None:
+                    raise NotFound("message not found")
+                return m.parent_id
+            if parent_id is not None:
+                ok = (await db.execute(select(ChatMessage.id).where(ChatMessage.id == parent_id, ChatMessage.session_id == sid, ChatMessage.deleted_at.is_(None)))).scalar_one_or_none()
+                if ok is None:
+                    raise NotFound("message not found")
+                return parent_id
+            return (await db.execute(select(ChatMessage.id).where(ChatMessage.session_id == sid, ChatMessage.deleted_at.is_(None)).order_by(ChatMessage.created_at.desc(), ChatMessage.id.desc()).limit(1))).scalar_one_or_none()
 
     async def edit(self, user_id: uuid.UUID, message_id: uuid.UUID, text: str) -> dict:
         """Edit-and-resend: the old text is kept as a revision; the next turn sees the new one."""

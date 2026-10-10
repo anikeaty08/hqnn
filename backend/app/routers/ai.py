@@ -99,7 +99,7 @@ async def messages(session_id: uuid.UUID, user: User_, db: Db) -> list[dict]:
     if (await db.execute(select(ChatSession.id).where(ChatSession.id == session_id, ChatSession.user_id == user.id))).scalar_one_or_none() is None:
         raise NotFound("chat session not found")
     rows = (await db.execute(select(ChatMessage).where(ChatMessage.session_id == session_id, ChatMessage.deleted_at.is_(None)).order_by(ChatMessage.created_at))).scalars().all()
-    return [{"id": str(m.id), "role": m.role, "content": m.content, "citations": m.citations, "confidence": m.confidence, "parent_id": str(m.parent_id) if m.parent_id else None} for m in rows]
+    return [{"id": str(m.id), "role": m.role, "content": m.content, "citations": m.citations, "confidence": m.confidence, "parent_id": str(m.parent_id) if m.parent_id else None, "created_at": m.created_at.isoformat()} for m in rows]
 
 
 @router.get("/reports/{report_id}")

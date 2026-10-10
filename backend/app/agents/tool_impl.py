@@ -74,14 +74,25 @@ async def similar_drugs(ctx: AppContext, smiles: str, k: int = 5) -> dict:
 
 async def lookup_pubchem(ctx: AppContext, name: str) -> dict:
     c = await pubchem.lookup_name(name)
-    return {"source": "PubChem", "cid": c.cid, "smiles": c.smiles, "formula": c.formula, "iupac_name": c.iupac_name, "url": f"https://pubchem.ncbi.nlm.nih.gov/compound/{c.cid}"}
+    out = {"source": "PubChem", "cid": c.cid, "smiles": c.smiles, "formula": c.formula, "iupac_name": c.iupac_name, "url": f"https://pubchem.ncbi.nlm.nih.gov/compound/{c.cid}"}
+    ctx.citations.append({"kind": "platform", "id": f"PubChem CID {c.cid}", "title": f"{name.strip().capitalize()} (PubChem CID {c.cid})", "url": out["url"]})
+    mol = Chem.MolFromSmiles(c.smiles or "")
+    if mol is not None:
+        # Exact RDKit values ride along so a plain "what is X's LogP" is answerable from one call with traceable numbers.
+        out["computed_exactly"] = {k: round(v, 3) for k, v in descriptors.compute(mol)["values"].items()}
+        out["next_step"] = "For model predictions (hERG, solubility, ...) call predict_properties with this SMILES."
+    return out
 
 
 async def search_literature(ctx: AppContext, query: str, k: int = 5) -> dict:
     async with session_scope() as db:
         hits = await LiteratureService(db).search(query, min(k, 8))
     ctx.citations.extend({"kind": "literature", "id": h["citation"], "title": h["title"], "url": h["url"]} for h in hits)
-    return {"label": UNTRUSTED, "results": [{"citation": h["citation"], "title": h["title"], "year": h["year"], "excerpt": h["text"][:600], "score": h["score"]} for h in hits]}
+    if hits:
+        return {"label": UNTRUSTED, "source": "literature_index", "results": [{"citation": h["citation"], "title": h["title"], "year": h["year"], "excerpt": h["text"][:600], "score": h["score"]} for h in hits]}
+    # The local PubMed index has gaps; fall back to a live web search instead of returning nothing.
+    web = await search_web(ctx, query, k)
+    return {**web, "source": "web_fallback"}
 
 
 async def search_web(ctx: AppContext, query: str, k: int = 5) -> dict:

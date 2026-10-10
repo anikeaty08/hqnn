@@ -502,6 +502,23 @@ async def test_agent_tools_return_errors_as_data_and_record_tool_results_for_the
     assert (await safe_call(ctx, "predict_properties", {"nope": 1}))["error"] == "bad_arguments"
 
 
+async def test_empty_literature_index_falls_back_to_web_results_with_citations(users, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.agents.context import AppContext
+    from app.agents.tool_impl import safe_call
+    from app.clients import search
+
+    async def fake_search(query, k):
+        return [SimpleNamespace(title="hERG and CNS drugs", url="https://example.org/herg", snippet="Basic amines raise hERG risk.")]
+
+    monkeypatch.setattr(search, "search", fake_search)
+    ctx = AppContext(users["alice"])
+    res = await safe_call(ctx, "search_literature", {"query": "hERG liability in CNS drugs"})
+    assert res["source"] == "web_fallback" and res["results"][0]["url"] == "https://example.org/herg"
+    assert ctx.citations[-1]["kind"] == "web" and ctx.citations[-1]["url"] == "https://example.org/herg"
+
+
 # ---------------- report ----------------
 def test_pdf_report_renders_and_escapes_markup():
     from app.services.reports import render_pdf

@@ -15,9 +15,9 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.core.db import session_scope
+from app.core.deps import _upsert_user
 from app.core.errors import AppError, RateLimited, Unauthorized
 from app.core.security import SlidingWindowLimiter, hash_secret, looks_like_api_key, verify_jwt
-from app.models.core import User
 from app.models.jobs import Job, JobEvent
 from app.models.support import ApiKey
 from app.realtime.hub import Connection, hub
@@ -27,6 +27,10 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 REPLAY_LIMIT = 500
 AUTH_TIMEOUT = 10.0
+# A model turn takes seconds. It runs beside the read loop, so one tab can have several chats answering
+# at once and every other frame (pong, job subscribe, a second chat) is handled immediately.
+LONG_RUNNING = {"chat.send"}
+MAX_TURNS_PER_CONNECTION = 3
 
 # Feature modules (Ask AI, Discovery) register their inbound handlers here.
 Handler = Callable[[Connection, object], Awaitable[None]]
@@ -50,11 +54,7 @@ async def authenticate(token: str) -> tuple[uuid.UUID, int]:
                 raise Unauthorized("invalid API key")
             return key.user_id, 0
         claims = verify_jwt(token)
-        user = (await db.execute(select(User).where(User.cognito_sub == claims.sub))).scalar_one_or_none()
-        if user is None:
-            user = User(cognito_sub=claims.sub, email=claims.email, display_name=claims.name)
-            db.add(user)
-            await db.flush()
+        user = await _upsert_user(db, claims.sub, claims.email, claims.name)  # same race-safe bootstrap as HTTP
         return user.id, claims.exp
 
 
@@ -77,6 +77,32 @@ async def replay(conn: Connection, last_event_id: int) -> None:
         return
     for r in rows:
         conn.offer(hub.frame(r.kind, r.id, r.payload))
+
+
+def _spawn_turn(conn: Connection, frame, running: dict[str, asyncio.Task]) -> None:
+    """One turn per chat at a time (a second message to the same chat waits for its answer); up to
+    MAX_TURNS_PER_CONNECTION chats in parallel. The task outlives a disconnect so the answer is still
+    stored and appears in history."""
+    key = str(getattr(frame, "session_id", None) or uuid.uuid4())
+    if key in running:
+        conn.offer({"type": "chat.error", "session_id": key, "code": "busy", "message": "This chat is still answering. Wait for it to finish."})
+        return
+    if len(running) >= MAX_TURNS_PER_CONNECTION:
+        conn.offer({"type": "chat.error", "session_id": key, "code": "busy", "message": f"Up to {MAX_TURNS_PER_CONNECTION} chats can answer at once."})
+        return
+
+    async def run() -> None:
+        try:
+            await _on_frame(conn, frame)
+        except AppError as exc:
+            conn.offer({"type": "chat.error", "session_id": key, "code": exc.code, "message": exc.message})
+        except Exception:
+            log.exception("chat turn failed")
+            conn.offer({"type": "chat.error", "session_id": key, "code": "internal", "message": "Something went wrong answering that."})
+        finally:
+            running.pop(key, None)
+
+    running[key] = asyncio.create_task(run())
 
 
 async def _on_frame(conn: Connection, frame) -> None:
@@ -140,13 +166,17 @@ async def ws_endpoint(ws: WebSocket) -> None:
         writer = asyncio.create_task(write_loop())
         pinger = asyncio.create_task(ping_loop())
         limiter = SlidingWindowLimiter(s.ws_rate_limit_per_minute)
+        running: dict[str, asyncio.Task] = {}
         try:
             while not conn.closed:
                 raw = await ws.receive_json()
                 try:
                     limiter.check("ws")
                     frame = parse_inbound(raw)
-                    await _on_frame(conn, frame)
+                    if getattr(frame, "type", None) in LONG_RUNNING:
+                        _spawn_turn(conn, frame, running)
+                    else:
+                        await _on_frame(conn, frame)
                 except RateLimited as exc:
                     conn.offer({"type": "error", "code": exc.code, "message": exc.message})
                 except AppError as exc:

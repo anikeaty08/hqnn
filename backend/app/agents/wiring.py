@@ -113,8 +113,9 @@ def build_guardrails() -> tuple[list[Any], list[Any]]:
 
     @input_guardrail(name="relevance_and_injection")
     async def input_gr(ctx: RunContextWrapper[AppContext], agent, inp) -> GuardrailFunctionOutput:
+        # Relevance was already settled before the run (keyword pre-check, then the model); here only injection trips.
         v = guardrails.classify_request(_text_of_input(inp), ctx.context.has_subject)
-        return GuardrailFunctionOutput(output_info=v, tripwire_triggered=not v.allowed)
+        return GuardrailFunctionOutput(output_info=v, tripwire_triggered=v.injection)
 
     @output_guardrail(name="numbers_traceable")
     async def output_gr(ctx: RunContextWrapper[AppContext], agent, output: AskAnswer) -> GuardrailFunctionOutput:
