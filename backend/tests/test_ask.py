@@ -611,3 +611,10 @@ def test_transient_detection_follows_wrapped_causes_but_not_real_errors():
     wrapped.__cause__ = InternalServerError("disconnected")
     assert is_transient(InternalServerError()) and is_transient(TimeoutError()) and is_transient(wrapped)
     assert not is_transient(AuthenticationError("bad key")) and not is_transient(ValueError("bad request"))
+
+
+def test_the_instructions_tell_the_model_to_answer_every_part_of_a_question():
+    from app.agents import instructions
+
+    assert "Answer every part of the question" in instructions.ASK and "give both" in instructions.ASK
+    assert "needs a tool call for each part" in instructions.ASK and "highest / lowest / best / top N" in instructions.ASK

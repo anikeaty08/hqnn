@@ -1,0 +1,2 @@
+110 operations | refused without sign-in: 104 | answered 2xx: 25 | answered 4xx: 137
+RESULT: PASS

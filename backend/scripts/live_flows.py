@@ -56,10 +56,11 @@ def main() -> int:
     check("cache: the repeat is not slower than the first call", warm <= cold * 1.2 + 0.05, f"first {cold:.2f}s, repeat {warm:.2f}s")
 
     # quantum lab --------------------------------------------------------------------------
-    code, models = api("GET", "/quantum/models")
-    rows = models if isinstance(models, list) else list((models or {}).values()) if isinstance(models, dict) else []
-    names = sorted(f"{m.get('name')}={str(m.get('production'))[-6:]}" for m in rows if isinstance(m, dict))
-    check("quantum lab: the production models are listed", code == 200 and bool(names), ", ".join(names))
+    found = {}
+    for name in ("hqnn", "hqnn-classical"):
+        code, m = api("GET", f"/quantum/models?name={name}")
+        found[name] = (m or {}).get("production") if code == 200 and isinstance(m, dict) else None
+    check("quantum lab: both production models are listed (quantum and classical twin)", all(found.values()), ", ".join(f"{k}={str(v)[-8:]}" for k, v in found.items()))
 
     # studio (worker) ----------------------------------------------------------------------
     code, presets = api("GET", "/constraints/presets", None)
