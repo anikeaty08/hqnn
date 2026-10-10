@@ -11,6 +11,9 @@ COPY alembic ./alembic
 COPY alembic.ini ./
 # Extras per image: API/CPU use chem + ai; isolated retrosynthesis uses `EXTRAS=retro`.
 ARG EXTRAS="chem,ai"
+# With the `ml` extra (serving trained models), take the CPU-only PyTorch build: the API never
+# trains, and the default Linux wheel bundles ~2.5 GB of CUDA libraries it would never use.
+RUN case ",${EXTRAS}," in *,ml,*) pip install torch --index-url https://download.pytorch.org/whl/cpu ;; esac
 RUN pip install ".[${EXTRAS}]" \
     && if [ "${EXTRAS}" = "retro" ]; then mkdir -p /srv/aizynth && python -m app.tools.aizynth_assets /srv/aizynth; fi
 # AiZynthFinder's RDKit runtime requires NumPy 1.x; recent PyArrow releases require NumPy 2.x

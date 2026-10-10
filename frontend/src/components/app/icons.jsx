@@ -30,6 +30,9 @@ const P = {
   check: 'M5 12l5 5L20 7',
   send: 'M12 19V5M5 12l7-7 7 7',
   user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 20a8 8 0 0 1 16 0',
+  monitor: 'M3 5h18v11H3zM8 20h8M12 16v4',
+  phone: 'M7 3h10v18H7zM11 18h2',
+  lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
   retro: 'M4 12h6M14 6h6M14 18h6M10 12l4-6M10 12l4 6',
 };
 

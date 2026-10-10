@@ -4,7 +4,7 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("pennylane")
 from app.ml.circuit import CircuitConfig  # noqa: E402
-from app.ml.losses import MaskedMultiTaskLoss, TargetScaler, pos_weights  # noqa: E402
+from app.ml.losses import MaskedMultiTaskLoss, TargetScaler, label_balanced_weights, pos_weights  # noqa: E402
 from app.ml.model import ModelConfig  # noqa: E402
 from app.ml.tasks import TASKS, Kind  # noqa: E402
 from app.ml.train import TrainConfig, predict, train  # noqa: E402
@@ -56,6 +56,34 @@ def test_pos_weight_is_neg_over_pos_and_clipped():
     assert pos_weights(y)[CLS] == pytest.approx(9.0)
     y[:, CLS] = [1] * 1 + [0] * 99
     assert pos_weights(y)[CLS] == 10.0 and pos_weights(y)[REG] == 1.0
+
+
+def test_label_balanced_weights_favour_rare_tasks_by_inverse_sqrt_count():
+    y = np.full((400, len(TASKS)), np.nan, dtype=np.float32)
+    y[:, REG] = 1.0  # 400 labels
+    y[:25, CLS] = 0.0  # 25 labels
+    w = label_balanced_weights(y)
+    assert w[CLS] / w[REG] == pytest.approx(4.0)  # sqrt(400 / 25)
+    assert np.mean(w[[CLS, REG]]) == pytest.approx(1.0)
+    assert all(w[j] == 0 for j in range(len(TASKS)) if j not in (CLS, REG))  # unlabelled tasks carry no weight
+
+
+def test_task_weights_shift_the_loss_toward_the_weighted_task():
+    out = torch.zeros(1, len(TASKS))
+    y = torch.full((1, len(TASKS)), float("nan"))
+    y[0, CLS], y[0, REG] = 1.0, 2.0  # bce = ln2, mse = 4
+    tw = np.ones(len(TASKS), dtype=np.float32)
+    tw[CLS] = 3.0
+    loss = MaskedMultiTaskLoss(task_weights=tw)(out, y)
+    assert loss.item() == pytest.approx((3 * np.log(2) + 4) / 4, abs=1e-5)
+
+
+def test_inv_sqrt_weighting_trains_and_unknown_mode_is_rejected():
+    x, y = _data()
+    _, res = train(CFG, TrainConfig(epochs=3, batch_size=32, task_weighting="inv_sqrt"), x[:90], y[:90], x[90:], y[90:])
+    assert np.isfinite(res.history[-1]["val_loss"])
+    with pytest.raises(ValueError):
+        train(CFG, TrainConfig(epochs=1, task_weighting="nope"), x[:90], y[:90], x[90:], y[90:])
 
 
 def test_training_learns_and_reports_progress():

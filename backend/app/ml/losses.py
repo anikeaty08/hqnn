@@ -59,8 +59,11 @@ class MaskedMultiTaskLoss:
         self,
         head_weights: dict[Head, float] | None = None,
         pos_weight: np.ndarray | None = None,
+        task_weights: np.ndarray | None = None,
     ):
         w = np.array([(head_weights or {}).get(h, 1.0) * t.weight for h, t in zip(HEAD_OF, TASKS, strict=True)])
+        if task_weights is not None:
+            w = w * task_weights
         self.task_weight = torch.tensor(w, dtype=torch.float32)
         self.pos_weight = None if pos_weight is None else torch.tensor(pos_weight, dtype=torch.float32)
 
@@ -79,6 +82,16 @@ class MaskedMultiTaskLoss:
         w = self.task_weight.to(out.device) * mask
         denom = w.sum().clamp_min(1e-8)
         return (per * w).sum() / denom
+
+
+def label_balanced_weights(y_train: np.ndarray) -> np.ndarray:
+    """1/sqrt(label count) per task, mean 1 over labelled tasks. With uniform weights the loss is a
+    mean over labels, so a task with 86k labels (computed QED) outweighs one with 465 (DILI) ~185x;
+    the square root narrows that to ~14x without letting a few hundred labels dominate."""
+    n = (~np.isnan(y_train)).sum(axis=0).astype(np.float32)
+    w = np.where(n > 0, 1.0 / np.sqrt(np.maximum(n, 1.0)), 0.0).astype(np.float32)
+    labelled = n > 0
+    return w / w[labelled].mean() if labelled.any() else w
 
 
 def pos_weights(y_train: np.ndarray, clip: float = 10.0) -> np.ndarray:

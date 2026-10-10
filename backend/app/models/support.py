@@ -36,6 +36,20 @@ class ApiKey(IdMixin, CreatedAtMixin, Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class AuthSession(IdMixin, CreatedAtMixin, Base):
+    """One signed-in browser. Its id is the token's `sid` claim, so revoking the row signs that
+    browser out on its next request even though the token itself has not expired."""
+
+    __tablename__ = "auth_sessions"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    user_agent: Mapped[str | None] = mapped_column(String(400))
+    ip: Mapped[str | None] = mapped_column(String(64))
+
+
 class ShareLink(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "share_links"
     __table_args__ = (CheckConstraint(

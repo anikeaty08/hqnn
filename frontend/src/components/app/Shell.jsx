@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import gsap from 'gsap';
 import { api, clearSession, getSession, onSession } from '../../lib/api';
 import { realtime } from '../../lib/realtime';
+import { displayName, initials } from '../../lib/user';
 import { ago } from '../../lib/format';
 import { MoleculeGlyph } from '../Logo';
 import { Icon } from './icons';
@@ -226,16 +227,18 @@ function Notifications() {
 function UserMenu() {
   const { me } = useWorkspace();
   const router = useRouter();
-  const signOut = () => {
+  const signOut = async () => {
+    // end the server-side session first, so this token stops working everywhere it was copied
+    await api('/auth/logout', { method: 'POST' }).catch(() => {});
     realtime?.disconnect();
     clearSession();
     router.replace('/login');
   };
   return (
     <div className="flex items-center gap-3">
-      <Link href="/app/settings" className="hidden items-center gap-2 text-[13px] text-taupe transition-colors hover:text-ink md:flex">
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ink font-mono text-[11px] uppercase text-paper">{(me?.email || '?').slice(0, 1)}</span>
-        <span className="max-w-[180px] truncate">{me?.email || (me?.auth === 'api_key' ? 'API key session' : '…')}</span>
+      <Link href="/app/settings" className="hidden items-center gap-2.5 text-[13px] text-taupe transition-colors hover:text-ink md:flex" title={me?.email || undefined}>
+        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-[11px] font-medium tracking-wide text-paper">{me ? initials(me) : ''}</span>
+        <span className="max-w-[180px] truncate">{me ? displayName(me) : '…'}</span>
       </Link>
       <button type="button" onClick={signOut} aria-label="Sign out" title="Sign out" className="flex h-9 w-9 items-center justify-center rounded-lg border border-ink/15 bg-card text-ink/70 transition-colors hover:border-ink/40 hover:text-ink">
         <Icon name="out" />

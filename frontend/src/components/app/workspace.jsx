@@ -39,7 +39,7 @@ export function WorkspaceProvider({ children }) {
 
   const project = useMemo(() => projects?.find((p) => p.id === projectId) || null, [projects, projectId]);
   const value = useMemo(
-    () => ({ me, projects, project, projectId: project?.id || null, setProjectId, reloadProjects, error }),
+    () => ({ me, setMe, projects, project, projectId: project?.id || null, setProjectId, reloadProjects, error }),
     [me, projects, project, setProjectId, reloadProjects, error],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

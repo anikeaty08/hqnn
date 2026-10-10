@@ -35,6 +35,8 @@ ml = [
   "chemprop>=2.0", "mlflow>=2.15", "pandas>=2.2", "amazon-braket-pennylane-plugin>=1.28",
 ]
 ai = ["openai-agents[litellm]>=0.2"]
+# Running the trained circuit on IBM Quantum hardware (scripts/ibm_hardware_check.py)
+ibm = ["pennylane-qiskit>=0.38", "qiskit-ibm-runtime>=0.30"]
 render = ["bpy>=4.2"]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "aiosqlite>=0.20", "ruff>=0.6", "mypy>=1.11", "pre-commit>=3.8", "pip-audit>=2.7"]
 
