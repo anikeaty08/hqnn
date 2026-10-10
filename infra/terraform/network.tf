@@ -81,10 +81,16 @@ resource "aws_security_group" "app" {
     cidr_blocks = [aws_vpc.main.cidr_block] # VPC endpoints only
   }
   egress {
-    from_port       = 5432
-    to_port         = 5432
-    protocol        = "tcp"
-    cidr_blocks     = [aws_vpc.main.cidr_block] # DB ingress remains restricted to this app SG
+    from_port   = 5432
+    to_port     = 5432
+    protocol    = "tcp"
+    cidr_blocks = [aws_vpc.main.cidr_block] # DB ingress remains restricted to this app SG
+  }
+  egress {
+    from_port   = 6379
+    to_port     = 6379
+    protocol    = "tcp"
+    cidr_blocks = [aws_vpc.main.cidr_block] # the shared cache (cache.tf); its ingress admits only this SG
   }
   # PubChem, RCSB, PubMed and the web-search API are public: they go through the proxy endpoint below.
 }

@@ -6,10 +6,20 @@ _TMP = tempfile.mkdtemp(prefix="hqnn-test-")
 os.environ.update({
     "APP_ENV": "test", "AUTH_MODE": "dev", "DEV_JWT_SECRET": "test-secret-0123456789-0123456789", "STORAGE_BACKEND": "local", "QUEUE_BACKEND": "local",
     "LOCAL_STORAGE_DIR": _TMP + "/storage", "DATABASE_URL": "sqlite+aiosqlite://", "EMBEDDING_BACKEND": "hash", "PREPARED_DIR": _TMP + "/prepared",
-    "CHUNK_SIZE": "5", "API_RATE_LIMIT_PER_MINUTE": "100000",
+    "CHUNK_SIZE": "5", "API_RATE_LIMIT_PER_MINUTE": "100000", "REDIS_URL": "", "CACHE_URL": "",
 })
 
 import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def fresh_cache():
+    """Each test starts with an empty in-process cache, so no test sees another's cached lookups."""
+    from app.core.cache import MemoryCache, set_cache
+
+    set_cache(MemoryCache())
+    yield
+    set_cache(None)
 
 
 @pytest.fixture(scope="session")

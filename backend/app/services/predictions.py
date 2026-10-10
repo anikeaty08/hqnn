@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.chem import constraints as cons
 from app.chem import descriptors, similarity
 from app.config import get_settings
+from app.core.cache import cached
 from app.core.errors import Conflict
 from app.ml.errors import NoProductionModel
 from app.ml.tasks import TASK_BY_KEY
@@ -71,6 +72,30 @@ def get_engine(registry_name: str = "hqnn"):
     return InferenceEngine(root, registry_name)
 
 
+def production_version(registry_name: str) -> str | None:
+    p = Path(get_settings().local_storage_dir) / "models" / registry_name / "PRODUCTION"
+    try:
+        return p.read_text().strip() or None
+    except OSError:
+        return None
+
+
+def _encode_prediction(p) -> dict | None:
+    if p is None:
+        return None
+    from dataclasses import asdict
+
+    return asdict(p)
+
+
+def _decode_prediction(d: dict | None):
+    if d is None:
+        return None
+    from app.ml.inference import MoleculePrediction, TaskPrediction
+
+    return MoleculePrediction(**{**d, "tasks": {k: TaskPrediction(**v) for k, v in d["tasks"].items()}})
+
+
 class PredictionService:
     def __init__(self, db: AsyncSession, engine=None):
         self.db = db
@@ -90,6 +115,20 @@ class PredictionService:
         except NoProductionModel:
             return None  # RDKit-computed values are still returned
 
+    async def _predict_cached(self, smiles: str, which: str = "quantum"):
+        """The same molecule under the same production model version always gives the same numbers,
+        so they come from the shared cache after the first time. The key holds the version, so
+        promoting a new model needs no invalidation: its first prediction is simply a miss."""
+        version = None if self._engine is not None else production_version(MODEL_NAMES[which])
+        if version is None:  # no promoted model (or an injected test engine): nothing to key on
+            return self._predict(smiles, which)
+
+        async def produce():
+            return self._predict(smiles, which)
+
+        return await cached("prediction", (MODEL_NAMES[which], version, smiles), get_settings().cache_ttl_prediction_s, produce,
+                            encode=_encode_prediction, decode=_decode_prediction)  # fmt: skip
+
     async def predict(self, user_id: uuid.UUID, smiles: str, project_id: uuid.UUID | None = None, constraint_set_id: uuid.UUID | None = None,
                       job_id: uuid.UUID | None = None, model: str = "quantum", name: str | None = None) -> Report:  # fmt: skip
         if model not in ("quantum", "classical", "both"):
@@ -101,8 +140,8 @@ class PredictionService:
         computed = descriptors.compute(mol)
         # "both" shows the circuit and its matched classical twin side by side, the point of the study
         primary = "classical" if model == "classical" else "quantum"
-        pred = self._predict(mol_row.canonical_smiles, primary)
-        twin = self._predict(mol_row.canonical_smiles, "classical") if model == "both" else None
+        pred = await self._predict_cached(mol_row.canonical_smiles, primary)
+        twin = await self._predict_cached(mol_row.canonical_smiles, "classical") if model == "both" else None
         warnings = list(pred.warnings) if pred else [f"no production {primary} model is available: showing RDKit-computed values only"]
         if model == "both" and twin is None:
             warnings.append("no production classical model is available for the side-by-side comparison")
