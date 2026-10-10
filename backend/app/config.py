@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     ask_max_turns: int = 8
     discovery_max_steps: int = 12
 
+    literature_autogrow: bool = True  # papers found by a live PubMed search are added to the RAG index in the background
     prepared_dir: str = "./data/prepared"  # output of `python -m app.ml.cli build`
     registry_dir: str = ""  # model registry root; default <local_storage_dir>/models
     mlflow_tracking_uri: str = ""

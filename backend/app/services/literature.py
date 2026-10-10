@@ -77,6 +77,15 @@ class LiteratureService:
         r.raise_for_status()
         return parse_pubmed_xml(r.text)
 
+    async def fetch_pmids(self, pmids: list[str], client=None) -> list[Paper]:
+        """Full records (title, abstract, journal, year, DOI) for known PubMed ids."""
+        ids = [p for p in pmids if p.isdigit()][:200]
+        if not ids:
+            return []
+        r = await request("GET", f"{EUTILS}/efetch.fcgi", params={"db": "pubmed", "id": ",".join(ids), "retmode": "xml"}, client=client, timeout=60.0)
+        r.raise_for_status()
+        return parse_pubmed_xml(r.text)
+
     async def ingest(self, papers: list[Paper]) -> int:
         """Idempotent on PMID/DOI. Returns the number of new documents."""
         added = 0
@@ -92,6 +101,11 @@ class LiteratureService:
                 self.db.add(LiteratureChunk(document_id=doc.id, chunk_no=i, text=c, embedding=v))
             added += 1
         return added
+
+    async def count(self) -> int:
+        from sqlalchemy import func
+
+        return int((await self.db.execute(select(func.count()).select_from(LiteratureDocument))).scalar_one())
 
     async def search(self, query: str, k: int = 5) -> list[dict]:
         """Top-k chunks by cosine similarity, one per document, each with its citation."""
