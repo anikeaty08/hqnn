@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 
 from app.agents import guardrails, instructions, relevance
 from app.agents.context import AppContext
-from app.agents.memory import MemoryService, format_for_instructions
+from app.agents.memory import MemoryService, format_for_instructions, memory_store
 from app.services import usage as usage_service
 from app.agents.project_context import build_project_context
 from app.agents.session import AgentSession
@@ -150,9 +150,8 @@ class AskService:
             has_history = (await db.execute(select(func.count()).select_from(ChatMessage).where(ChatMessage.session_id == sid, ChatMessage.role == "assistant", ChatMessage.deleted_at.is_(None)))).scalar_one() > 0
             loaded = await load_subject(db, user_id, subject)  # permission-checked; not visible → NotFound
             project = await build_project_context(db, user_id, project_id, text)  # membership re-checked every turn
-            memory = MemoryService(db)
-            remembering = await memory.enabled(user_id)
-            facts = await memory.recall(user_id, text, project_id=project_id) if remembering else []
+            remembering = await MemoryService(db).enabled(user_id)
+            facts = await self._recall(db, user_id, text, project_id) if remembering else []
         verdict = guardrails.classify_request(text, has_subject=loaded is not None or has_history or project is not None)
         if verdict.off_topic and len(text) <= 8000 and await self.on_topic(text):  # the keyword pre-check was unsure; the model decides
             verdict = guardrails.InputVerdict(True)
@@ -255,7 +254,7 @@ class AskService:
         await usage_service.record(user_id, "ask", self.s.bedrock_model_id, usage[0], usage[1], session_id=sid)
         async with session_scope() as db:
             if remembering:  # facts come from the user's own words only, and stay in this chat's project
-                await MemoryService(db).update_from_turn(user_id, text, sid, project_id)
+                await self._learn(db, user_id, text, sid, project_id)
             await emit(db, user_id, "chat.done", {"session_id": str(sid), "message_id": str(mid)})
         await out({"type": "chat.done", "message_id": str(mid), "session_id": str(sid), "citations": citations, "confidence": answer.confidence,
                    "text": answer.text, "steps": steps, "thought_ms": thought_ms})  # fmt: skip
@@ -283,6 +282,21 @@ class AskService:
             db.add(m)
             await db.flush()
             return m.id
+
+    @staticmethod
+    async def _recall(db, user_id: uuid.UUID, text: str, project_id: uuid.UUID | None) -> list[str]:
+        try:
+            return await memory_store(db).recall(user_id, text, project_id)
+        except Exception:  # noqa: BLE001 - memory is background context: an outage must not fail the answer
+            log.exception("memory recall failed")
+            return []
+
+    @staticmethod
+    async def _learn(db, user_id: uuid.UUID, text: str, sid: uuid.UUID, project_id: uuid.UUID | None) -> None:
+        try:
+            await memory_store(db).learn(user_id, text, sid, project_id)
+        except Exception:  # noqa: BLE001
+            log.exception("memory update failed")
 
     @staticmethod
     async def _trace(sid: uuid.UUID, message_id: uuid.UUID, tool_log: list[dict]) -> None:
