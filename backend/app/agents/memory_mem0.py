@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from pathlib import Path
 
 from app.config import get_settings
 from app.core.errors import Invalid, NotFound
@@ -62,6 +63,15 @@ async def client():
     """One mem0 client per process, built on first use."""
     global _client
     if _client is None:
+        import os
+
+        # mem0 creates a config folder when imported and sends usage telemetry by default. The API runs as a
+        # user with no home directory (and nothing may leave the platform), so both are set before the import.
+        os.environ.setdefault("MEM0_DIR", str(Path(get_settings().mem0_history_path).parent / "mem0"))
+        os.environ.setdefault("MEM0_TELEMETRY", "False")
+        base = Path(get_settings().mem0_history_path).parent
+        os.environ.setdefault("HF_HOME", str(base / "hf"))  # the embedding model's downloader caches under the home folder otherwise
+        os.environ.setdefault("FASTEMBED_CACHE_PATH", str(base / "fastembed"))
         from mem0 import AsyncMemory
 
         made = AsyncMemory.from_config(config())

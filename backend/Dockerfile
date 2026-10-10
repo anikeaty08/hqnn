@@ -19,7 +19,8 @@ RUN pip install ".[${EXTRAS}]" \
 # AiZynthFinder's RDKit runtime requires NumPy 1.x; recent PyArrow releases require NumPy 2.x
 # and make Dask (imported by rxnutils) fail before retrosynthesis starts.
 RUN if [ "${EXTRAS}" = "retro" ]; then pip install "pyarrow<20"; fi
-RUN useradd --uid 10001 --no-create-home app && mkdir -p /srv/aizynth && chown -R app /srv
+# /srv/mem0 holds memory's local files (history db, downloaded embedding model); docker volumes start with this owner
+RUN useradd --uid 10001 --no-create-home app && mkdir -p /srv/aizynth /srv/mem0 && chown -R app /srv
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health').status==200 else 1)"

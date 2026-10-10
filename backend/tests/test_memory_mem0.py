@@ -150,3 +150,25 @@ async def test_store_level_recall_merges_personal_and_project_scopes(users, mem0
     assert set(got) == {"Prefers oral drugs under 450 Da", "Project assays run at pH 7.4"}  # not the other project's fact
     with pytest.raises(NotFound):
         await st.edit(users["bob"], (await st.list(users["alice"]))[0]["id"], "taken over")
+
+
+async def test_the_client_sets_a_writable_config_dir_and_no_telemetry_before_importing_mem0(monkeypatch):
+    import os
+    import sys
+    import types
+
+    seen = {}
+
+    class AsyncMemory:
+        @staticmethod
+        def from_config(cfg):
+            seen["dir"], seen["telemetry"] = os.environ.get("MEM0_DIR"), os.environ.get("MEM0_TELEMETRY")
+            return object()
+
+    monkeypatch.setitem(sys.modules, "mem0", types.SimpleNamespace(AsyncMemory=AsyncMemory))
+    monkeypatch.delenv("MEM0_DIR", raising=False)
+    monkeypatch.delenv("MEM0_TELEMETRY", raising=False)
+    monkeypatch.setattr(memory_mem0, "_client", None)
+    await memory_mem0.client()
+    assert seen["dir"].endswith("mem0") and not seen["dir"].startswith("/home") and seen["telemetry"] == "False"
+    assert not os.environ["HF_HOME"].startswith("/home") and not os.environ["FASTEMBED_CACHE_PATH"].startswith("/home")
