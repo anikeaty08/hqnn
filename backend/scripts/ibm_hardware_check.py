@@ -126,7 +126,10 @@ def main() -> int:
         dev, device_name = qml.device("default.qubit", wires=cfg.n_qubits, shots=a.shots, seed=0), "local shot simulator"
     hw_core = make_core(cfg, member.core.weights, dev)
     t0 = time.time()
-    z_hw = np.stack([np.asarray(hw_core(a_)) for a_ in angles])
+    # All molecules in one call: PennyLane broadcasts the batch, so the device gets every circuit at once
+    # (one IBM job, one queue wait) instead of one job per molecule.
+    out = hw_core(angles)
+    z_hw = np.stack([np.asarray(v, dtype=float) for v in out], axis=-1)  # [N, n_qubits]
     seconds = time.time() - t0
 
     out_exact, out_hw = heads(member, z_exact), heads(member, z_hw)
