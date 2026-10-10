@@ -7,6 +7,7 @@ import { ago, cents, short } from '../../lib/format';
 import { Badge, Btn, Empty, ErrorNote, Loading, PageHeader, Panel, Stagger, Status, Table } from '../../components/app/kit';
 import { Icon } from '../../components/app/icons';
 import { useWorkspace } from '../../components/app/workspace';
+import { firstName, greetingFor, useLocalClock } from '../../lib/user';
 
 const QUICK = [
   { href: '/app/predict', icon: 'predict', title: 'Predict a molecule', body: 'Molecule Report with constraints and evidence.' },
@@ -17,14 +18,13 @@ const QUICK = [
   { href: '/app/ask', icon: 'ask', title: 'Ask AI', body: 'Questions grounded in your results.' },
 ];
 
-function greeting() {
-  const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-}
-
 export default function Overview() {
   const router = useRouter();
-  const { me, projects, project } = useWorkspace();
+  const { me, projects, project, error } = useWorkspace();
+  const now = useLocalClock();
+  const name = firstName(me);
+  // wait for both the local clock and the profile, so the headline animates in once with the name
+  const ready = now && (me || error);
   const jobs = useApi('/jobs', [], { query: { limit: 8 } });
   const models = useApi('/quantum/models');
   const playbooks = useApi('/playbooks');
@@ -32,8 +32,8 @@ export default function Overview() {
   return (
     <div className="space-y-10">
       <PageHeader
-        eyebrow="Overview"
-        title={`${greeting()}${me?.email ? `, ${me.email.split('@')[0]}` : ''}.`}
+        eyebrow={now ? now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : 'Overview'}
+        title={ready ? `${greetingFor(now)}${name ? `, ${name}` : ''}.` : ' '}
         description={project ? `You are working in “${project.name}”. Everything you run is saved to this project.` : 'Create a project to start predicting, screening and designing molecules.'}
         actions={<Btn as={Link} href="/app/predict">New prediction</Btn>}
       />

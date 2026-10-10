@@ -81,8 +81,10 @@ def fit_ensemble(
     notes: str = "",
     train_fraction: float = 1.0,
     should_cancel: Callable[[], bool] | None = None,
+    n_jobs: int = 1,
 ) -> str:
-    """Returns the new (candidate) version string. Members differ only in seed."""
+    """Returns the new (candidate) version string. Members differ only in seed. `n_jobs > 1` trains
+    members in parallel processes (offline CLI runs; cancellation is only polled when sequential)."""
     split = split or global_split(prepared, split_seed)
     if train_fraction < 1.0:  # small-data regime: val/test are untouched
         from app.ml.splits import Split, subsample_train
@@ -100,7 +102,15 @@ def fit_ensemble(
     members: list[MultiTaskNet] = []
     t_scalers: list[TargetScaler] = []
     seeds = [train_cfg.seed + i for i in range(n_members)]
-    for i, seed in enumerate(seeds):
+    member_cfg = ModelConfig.from_dict({**base_cfg.to_dict(), "in_features": x_tr.shape[1]})
+    if n_jobs > 1 and n_members > 1 and should_cancel is None:
+        members, t_scalers = _fit_members_parallel(
+            member_cfg, train_cfg, seeds, (x_tr, y_tr, x_va, y_va), checkpoint_dir, n_jobs
+        )
+        seeds_to_train: list[int] = []
+    else:
+        seeds_to_train = seeds
+    for i, seed in enumerate(seeds_to_train):
         cfg = TrainConfig(**{**asdict(train_cfg), "seed": seed})
         ck = checkpoint_dir / f"member{i}.pt" if checkpoint_dir else None
 
@@ -160,6 +170,50 @@ def fit_ensemble(
     )  # fmt: skip
     _atomic_write(d / "card.json", card.to_json())
     return version
+
+
+def _train_member(job: tuple) -> tuple[dict, dict]:
+    """One ensemble member in a worker process: data comes from .npy files (not pickled), progress
+    is printed as JSON lines, and the trained weights travel back as a state dict."""
+    model_cfg, cfg_dict, data_dir, ck, threads, index, total = job
+    torch.set_num_threads(threads)
+    x_tr, y_tr, x_va, y_va = (np.load(Path(data_dir) / f"{k}.npy") for k in ("x_tr", "y_tr", "x_va", "y_va"))
+
+    def prog(rec: dict) -> None:
+        print(json.dumps({**rec, "member": index + 1, "members": total}), flush=True)
+
+    model, res = train(ModelConfig.from_dict(model_cfg), TrainConfig(**cfg_dict), x_tr, y_tr, x_va, y_va,
+                       on_progress=prog, checkpoint_path=Path(ck) if ck else None)  # fmt: skip
+    return model.state_dict(), res.target_scaler.to_dict()
+
+
+def _fit_members_parallel(
+    model_cfg: ModelConfig, train_cfg: TrainConfig, seeds: list[int], data: tuple, checkpoint_dir: Path | None, n_jobs: int
+) -> tuple[list[MultiTaskNet], list[TargetScaler]]:
+    import multiprocessing
+    import tempfile
+    from concurrent.futures import ProcessPoolExecutor
+
+    workers = min(n_jobs, len(seeds))
+    threads = max(1, (os.cpu_count() or workers) // workers)
+    with tempfile.TemporaryDirectory(prefix="hqnn-members-") as tmp:
+        for k, arr in zip(("x_tr", "y_tr", "x_va", "y_va"), data, strict=True):
+            np.save(Path(tmp) / f"{k}.npy", arr)
+        jobs = [
+            (model_cfg.to_dict(), {**asdict(train_cfg), "seed": seed}, tmp,
+             str(checkpoint_dir / f"member{i}.pt") if checkpoint_dir else None, threads, i, len(seeds))
+            for i, seed in enumerate(seeds)
+        ]  # fmt: skip
+        with ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            results = list(pool.map(_train_member, jobs))
+    members, scalers = [], []
+    for state, scaler in results:
+        m = build_model(model_cfg)
+        m.load_state_dict(state)
+        m.eval()
+        members.append(m)
+        scalers.append(TargetScaler.from_dict(scaler))
+    return members, scalers
 
 
 def load_artifact(registry: Registry, name: str, version: str):

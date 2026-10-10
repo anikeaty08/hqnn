@@ -16,6 +16,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.core.db import session_scope
 from app.core.deps import _upsert_user
+from app.services.auth import check_session
 from app.core.errors import AppError, RateLimited, Unauthorized
 from app.core.security import SlidingWindowLimiter, hash_secret, looks_like_api_key, verify_jwt
 from app.models.jobs import Job, JobEvent
@@ -55,6 +56,8 @@ async def authenticate(token: str) -> tuple[uuid.UUID, int]:
             return key.user_id, 0
         claims = verify_jwt(token)
         user = await _upsert_user(db, claims.sub, claims.email, claims.name)  # same race-safe bootstrap as HTTP
+        if claims.sid:  # a signed-out session cannot open a socket either
+            await check_session(db, claims.sid, user.id)
         return user.id, claims.exp
 
 

@@ -153,10 +153,14 @@ def cmd_train(a) -> int:
         reg,
         a.name,
         base,
-        TrainConfig(epochs=a.epochs, patience=a.patience, seed=a.seed),
+        TrainConfig(
+            epochs=a.epochs, patience=a.patience, seed=a.seed, batch_size=a.batch_size, lr=a.lr,
+            task_weighting=a.task_weighting,
+        ),
         n_members=a.members,
         on_progress=print,
         checkpoint_dir=Path(a.checkpoint_dir) / a.name,
+        n_jobs=a.jobs,
     )
     print("candidate version:", v)
     return 0
@@ -255,6 +259,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--checkpoint-dir", default="checkpoints")
     s.add_argument("--force", action="store_true", help="train a new version even if one exists")
     s.add_argument("--classical", action="store_true")
+    s.add_argument("--batch-size", type=int, default=64)
+    s.add_argument("--lr", type=float, default=1e-3)
+    s.add_argument("--task-weighting", choices=("uniform", "inv_sqrt"), default="uniform")
+    s.add_argument("--jobs", type=int, default=1, help="train ensemble members in parallel processes")
     s = sub.add_parser("promote")
     s.set_defaults(fn=cmd_promote)  # noqa: E702
     s.add_argument("--registry", default="models")

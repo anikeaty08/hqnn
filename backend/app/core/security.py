@@ -26,6 +26,7 @@ class Claims:
     email: str
     name: str | None = None
     exp: int = 0
+    sid: str | None = None  # sign-in session id (dev and local tokens); checked against auth_sessions
 
 
 @lru_cache
@@ -38,10 +39,14 @@ def verify_jwt(token: str, settings: Settings | None = None) -> Claims:
     """Signature, expiry and audience are all checked; any failure is a 401."""
     s = settings or get_settings()
     try:
-        if s.auth_mode == "dev":
-            if s.app_env == "production":
+        if s.auth_mode in ("dev", "local"):
+            if s.auth_mode == "dev" and s.app_env == "production":
                 raise Unauthorized("dev auth is disabled in production")
-            data = jwt.decode(token, s.dev_jwt_secret, algorithms=["HS256"], options={"require": ["exp", "sub"]})
+            if s.app_env == "production" and s.dev_jwt_secret == DEFAULT_SECRET:
+                raise Unauthorized("auth is not configured")
+            # local accounts must carry a session id, so signing out (or "sign out everywhere") is real
+            required = ["exp", "sub", "sid"] if s.auth_mode == "local" else ["exp", "sub"]
+            data = jwt.decode(token, s.dev_jwt_secret, algorithms=["HS256"], options={"require": required})
         else:
             if not (s.cognito_user_pool_id and s.cognito_app_client_id):
                 raise Unauthorized("auth is not configured")
@@ -63,13 +68,52 @@ def verify_jwt(token: str, settings: Settings | None = None) -> Claims:
         raise Unauthorized("token expired") from exc
     except jwt.PyJWTError as exc:
         raise Unauthorized("invalid token") from exc
-    return Claims(sub=str(data["sub"]), email=str(data.get("email", "")), name=data.get("name"), exp=int(data.get("exp", 0)))
+    sid = data.get("sid")
+    return Claims(sub=str(data["sub"]), email=str(data.get("email", "")), name=data.get("name"), exp=int(data.get("exp", 0)),
+                  sid=str(sid) if sid else None)  # fmt: skip
 
 
 def mint_dev_token(sub: str, email: str, ttl: int = 3600, settings: Settings | None = None) -> str:
     """Local development and tests only."""
     s = settings or get_settings()
     return jwt.encode({"sub": sub, "email": email, "exp": int(time.time()) + ttl}, s.dev_jwt_secret, algorithm="HS256")
+
+
+def mint_session_token(sub: str, email: str, name: str | None, sid: str, exp: int, settings: Settings | None = None) -> str:
+    """HS256 token for a password sign-in. `sid` names the auth_sessions row that keeps it valid."""
+    s = settings or get_settings()
+    claims = {"sub": sub, "email": email, "sid": sid, "exp": exp, "iat": int(time.time())}
+    if name:
+        claims["name"] = name
+    return jwt.encode(claims, s.dev_jwt_secret, algorithm="HS256")
+
+
+# --- passwords -------------------------------------------------------------------------------
+
+DEFAULT_SECRET = "change-me-dev-only"
+_SCRYPT = {"n": 2**14, "r": 8, "p": 1}  # ~16 MiB, ~50 ms: slow for guessing, fine for one sign-in
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, dklen=32, **_SCRYPT)
+    return f"scrypt${_SCRYPT['n']}${_SCRYPT['r']}${_SCRYPT['p']}${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored: str | None) -> bool:
+    """Constant-time check. With no stored hash it still does the work, so an unknown email takes
+    as long as a wrong password and the response time does not reveal which accounts exist."""
+    try:
+        scheme, n, r, p, salt, digest = (stored or _DUMMY_HASH).split("$")
+        if scheme != "scrypt":
+            return False
+        got = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p), dklen=len(digest) // 2)
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(got.hex(), digest) and stored is not None
+
+
+_DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
 
 
 # --- API keys & share tokens -------------------------------------------------------------

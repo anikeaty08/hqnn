@@ -133,3 +133,23 @@ def test_new_promotion_is_picked_up_without_restart(trained, prepared):
                       TrainConfig(epochs=2, batch_size=32, seed=9), n_members=1)  # fmt: skip
     r.promote("hqnn", v2, override=True)
     assert eng.reload_if_changed() and eng.version == v2 and np.isfinite(eng.predict(["CCO"])[0].tasks["qed"].value)
+
+
+def test_parallel_members_match_sequential_training(tmp_path, prepared):
+    """Members are independent given their seed, so training them in worker processes must give the
+    same ensemble as training them one after another."""
+    pytest.importorskip("torch"), pytest.importorskip("pennylane")
+    from app.ml.circuit import CircuitConfig
+    from app.ml.fit import fit_ensemble
+    from app.ml.model import ModelConfig
+    from app.ml.train import TrainConfig
+
+    cfg = (ModelConfig(in_features=0, circuit=CircuitConfig(n_qubits=4)), TrainConfig(epochs=2, batch_size=32, patience=2))
+    seq, par = Registry(tmp_path / "seq"), Registry(tmp_path / "par")
+    vs = fit_ensemble(prepared, seq, "hqnn", *cfg, n_members=2)
+    vp = fit_ensemble(prepared, par, "hqnn", *cfg, n_members=2, n_jobs=2, checkpoint_dir=tmp_path / "ck")
+    assert par.card("hqnn", vp).n_members == 2 and (tmp_path / "ck" / "member1.pt").exists()
+    ms, mp = (json.loads((r.root / "hqnn" / v / "metrics.json").read_text())["val"] for r, v in ((seq, vs), (par, vp)))
+    for task, m in ms.items():
+        for k, val in m.items():
+            assert mp[task][k] == pytest.approx(val, rel=1e-3, abs=1e-4), (task, k)

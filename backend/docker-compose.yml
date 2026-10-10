@@ -46,7 +46,8 @@ services:
     depends_on:
       db: { condition: service_healthy }
   api:
-    build: .
+    # `ml` serves the trained HQNN models; without it Predict falls back to RDKit-computed values only
+    build: { context: ., args: { EXTRAS: "chem,ai,ml" } }
     env_file: .env
     environment:
       DATABASE_URL: "postgresql+asyncpg://hqnn:hqnn@db:5432/hqnn"
@@ -60,7 +61,7 @@ services:
     ports: ["8000:8000"]
     volumes: ["./.data:/srv/.data"]
   worker:
-    build: .
+    build: { context: ., args: { EXTRAS: "chem,ai,ml" } }
     command: ["python", "-m", "app.worker", "--queue", "cpu"]
     env_file: .env
     environment:

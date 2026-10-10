@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from app.core.db import session_scope
 from app.core.deps import Db, User_
+from app.core.errors import Invalid
+from app.models.core import User
+from app.services.auth import clean_name, profile
 from app.services.projects import ProjectService
 
 router = APIRouter(tags=["health"])
@@ -28,9 +32,25 @@ async def ready(response: Response) -> dict:
         return {"status": "unavailable"}
 
 
+class ProfileIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
 @router.get("/me")
-async def me(user: User_) -> dict:
-    return {"id": str(user.id), "email": user.email, "auth": user.via}
+async def me(user: User_, db: Db) -> dict:
+    row = await db.get(User, user.id)
+    return {**profile(row), "auth": user.via, "session_id": str(user.session_id) if user.session_id else None}
+
+
+@router.patch("/me")
+async def update_me(body: ProfileIn, user: User_, db: Db) -> dict:
+    """Change the display name (the greeting and every "by" label use it)."""
+    name = clean_name(body.name)
+    if not name:
+        raise Invalid("Your name cannot be empty.")
+    row = await db.get(User, user.id)
+    row.display_name = name
+    return {**profile(row), "auth": user.via}
 
 
 @router.delete("/me", status_code=204)

@@ -13,8 +13,13 @@ class Settings(BaseSettings):
     app_env: Literal["local", "test", "staging", "production"] = "local"
     database_url: str = "postgresql+asyncpg://hqnn:hqnn@localhost:5432/hqnn"
 
-    auth_mode: Literal["dev", "cognito"] = "dev"
-    dev_jwt_secret: str = "change-me-dev-only"
+    # dev: HS256 tokens, password sign-up plus the passwordless dev sign-in (never in production)
+    # local: email + password accounts only, HS256 tokens tied to revocable sessions
+    # cognito: tokens from the Cognito user pool (JWKS)
+    auth_mode: Literal["dev", "local", "cognito"] = "dev"
+    dev_jwt_secret: str = "change-me-dev-only"  # HS256 signing key for dev and local modes
+    session_days_remember: int = 30
+    session_hours_default: int = 12
     cognito_region: str = "us-east-1"
     cognito_user_pool_id: str = ""
     cognito_app_client_id: str = ""

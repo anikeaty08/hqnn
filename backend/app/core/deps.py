@@ -19,6 +19,7 @@ from app.core.errors import Forbidden, NotFound, Unauthorized
 from app.core.security import SlidingWindowLimiter, hash_secret, looks_like_api_key, verify_jwt
 from app.models.core import Project, ProjectMember, User
 from app.models.support import ApiKey
+from app.services.auth import check_session
 
 ROLE_RANK = {"viewer": 1, "editor": 2, "owner": 3}
 _api_limiter = SlidingWindowLimiter(get_settings().api_rate_limit_per_minute)
@@ -29,6 +30,7 @@ class CurrentUser:
     id: uuid.UUID
     email: str
     via: str  # jwt | api_key
+    session_id: uuid.UUID | None = None  # the sign-in session behind a password-account token
 
 
 async def _upsert_user(db: AsyncSession, sub: str, email: str, name: str | None) -> User:
@@ -77,9 +79,10 @@ async def get_user(
         raise Unauthorized("missing credentials")
     claims = verify_jwt(authorization[7:])
     user = await _upsert_user(db, claims.sub, claims.email, claims.name)
+    session_id = await check_session(db, claims.sid, user.id) if claims.sid else None
     _api_limiter.check(f"user:{user.id}")
     request.state.user_id = user.id
-    return CurrentUser(user.id, user.email, "jwt")
+    return CurrentUser(user.id, user.email, "jwt", session_id)
 
 
 User_ = Annotated[CurrentUser, Depends(get_user)]

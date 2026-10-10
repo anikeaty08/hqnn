@@ -19,7 +19,7 @@ from app.core import errors
 from app.core import logging as applog
 from app.core.db import dispose
 from app.realtime.hub import asyncpg_dsn, hub
-from app.routers import access, ai, data, health, lab, predict, projects, studio, ws
+from app.routers import access, ai, auth, data, health, lab, predict, projects, studio, ws
 
 log = logging.getLogger("app.access")
 
@@ -87,7 +87,7 @@ def create_app() -> FastAPI:
         return response
 
     errors.install(app)
-    for r in (health.router, projects.router, predict.router, data.router, lab.router, studio.router, ai.router, access.router, access.public, ws.router):
+    for r in (health.router, auth.router, projects.router, predict.router, data.router, lab.router, studio.router, ai.router, access.router, access.public, ws.router):
         app.include_router(r)
     return app
 

@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from app.ml.losses import IS_CLS, MaskedMultiTaskLoss, TargetScaler, pos_weights
+from app.ml.losses import IS_CLS, MaskedMultiTaskLoss, TargetScaler, label_balanced_weights, pos_weights
 from app.ml.model import ModelConfig, MultiTaskNet, build_model
 from app.ml.tasks import Head
 
@@ -36,6 +36,7 @@ class TrainConfig:
     grad_clip: float = 1.0
     seed: int = 0
     balance_classes: bool = False
+    task_weighting: str = "uniform"  # "uniform" | "inv_sqrt" (see losses.label_balanced_weights)
     head_weights: dict[str, float] = field(default_factory=dict)
     track_grad_variance: bool = False
 
@@ -108,7 +109,13 @@ def train(
     scaler = TargetScaler.fit(y_train)
     y_tr, y_va = scaler.transform(y_train), scaler.transform(y_val)
     head_w = {Head(k): v for k, v in cfg.head_weights.items()}
-    loss_fn = MaskedMultiTaskLoss(head_w, pos_weights(y_train) if cfg.balance_classes else None)
+    if cfg.task_weighting not in ("uniform", "inv_sqrt"):
+        raise ValueError(f"unknown task_weighting {cfg.task_weighting!r}")
+    loss_fn = MaskedMultiTaskLoss(
+        head_w,
+        pos_weights(y_train) if cfg.balance_classes else None,
+        label_balanced_weights(y_train) if cfg.task_weighting == "inv_sqrt" else None,
+    )
 
     core_params = list(model.core.parameters())
     core_ids = {id(p) for p in core_params}
