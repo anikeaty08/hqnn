@@ -16,8 +16,10 @@ import pytest  # noqa: E402
 def fresh_cache():
     """Each test starts with an empty in-process cache, so no test sees another's cached lookups."""
     from app.core.cache import MemoryCache, set_cache
+    from app.core.ratelimit import SharedLimiter
 
     set_cache(MemoryCache())
+    SharedLimiter.reset_local()
     yield
     set_cache(None)
 

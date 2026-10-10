@@ -16,7 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.core.errors import Conflict, Invalid, NotFound, Unauthorized
-from app.core.security import SlidingWindowLimiter, hash_password, mint_session_token, verify_password
+from app.core.ratelimit import SharedLimiter
+from app.core.security import hash_password, mint_session_token, verify_password
 from app.models.base import as_utc, utcnow
 from app.models.core import User
 from app.models.support import AuthSession
@@ -25,8 +26,9 @@ EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 MIN_PASSWORD, MAX_PASSWORD = 8, 200
 TOUCH_EVERY = timedelta(minutes=5)  # how stale `last_seen_at` may get before a request refreshes it
 
-_by_email = SlidingWindowLimiter(10)  # sign-in attempts per email per minute
-_by_ip = SlidingWindowLimiter(30)  # sign-in and sign-up attempts per client address per minute
+# Shared across API tasks, so guessing passwords cannot be spread over the load balancer's targets.
+_by_email = SharedLimiter("signin_email", 10)  # sign-in attempts per email per minute
+_by_ip = SharedLimiter("signin_ip", 30)  # sign-in and sign-up attempts per client address per minute
 
 
 def normalise_email(email: str) -> str:
@@ -59,7 +61,7 @@ class AuthService:
         return (await self.db.execute(select(User).where(User.email == email))).scalar_one_or_none()
 
     async def sign_up(self, email: str, password: str, name: str | None, ip: str | None, agent: str | None) -> dict:
-        _by_ip.check(f"ip:{ip}")
+        await _by_ip.check(f"ip:{ip}")
         email = normalise_email(email)
         check_password_rules(password, email)
         name = clean_name(name)
@@ -84,9 +86,9 @@ class AuthService:
         return await self._start(user, remember=True, ip=ip, agent=agent)
 
     async def sign_in(self, email: str, password: str, remember: bool, ip: str | None, agent: str | None) -> dict:
-        _by_ip.check(f"ip:{ip}")
+        await _by_ip.check(f"ip:{ip}")
         email = normalise_email(email)
-        _by_email.check(f"email:{email}")
+        await _by_email.check(f"email:{email}")
         user = await self._by_email(email)
         ok = verify_password(password, user.password_hash if user else None)
         if not ok or user is None or user.deleted_at is not None:
