@@ -47,7 +47,13 @@ class Settings(BaseSettings):
     prepared_dir: str = "./data/prepared"  # output of `python -m app.ml.cli build`
     registry_dir: str = ""  # model registry root; default <local_storage_dir>/models
     mlflow_tracking_uri: str = ""
-    redis_url: str = ""  # local development only; production fans out through Postgres NOTIFY
+    redis_url: str = ""  # local Docker: Redis-backed queues; realtime fan-out stays on Postgres NOTIFY everywhere
+    # shared cache (app/core/cache.py): ElastiCache in AWS; empty → REDIS_URL; both empty → per-process memory
+    cache_url: str = ""
+    cache_ttl_pubchem_s: int = 7 * 24 * 3600  # a compound's structure does not change
+    cache_ttl_pubchem_miss_s: int = 3600  # "no such compound": short, PubChem adds names
+    cache_ttl_search_s: int = 6 * 3600  # web results go stale
+    cache_ttl_prediction_s: int = 30 * 24 * 3600  # keyed by model version, so a new model never reads old entries
 
     # limits (jobs.md "cost controls")
     inline_validation_rows: int = 5_000
@@ -55,7 +61,8 @@ class Settings(BaseSettings):
     chunk_size: int = 500
     max_attempts: int = 3
     per_user_concurrent_jobs: int = 4
-    daily_token_cap: int = 500_000
+    daily_token_cap: int = 500_000  # AI tokens per user per rolling 24 hours (all sources)
+    monthly_token_allowance: int = 0  # AI tokens per user per calendar month; 0 = no monthly allowance (plans not set yet)
     daily_gpu_minutes_cap: int = 120
     daily_quantum_shots_cap: int = 20_000
     api_rate_limit_per_minute: int = 120

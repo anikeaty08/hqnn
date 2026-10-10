@@ -8,10 +8,11 @@ was told."""
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from app.clients.http import request
 from app.config import get_settings
+from app.core.cache import cached
 from app.core.errors import Invalid, Upstream
 
 # A SMILES-looking token: no spaces, length >= 12, drawn from SMILES characters, with at least two
@@ -44,8 +45,16 @@ def sanitise_query(query: str) -> str:
 
 
 async def search(query: str, k: int = 5, client=None) -> list[WebResult]:
+    q = sanitise_query(query)  # refuses a structure-bearing query before anything, cache included
+    if client is not None:  # an injected transport (tests) talks to it directly
+        return await _search(q, k, client)
     s = get_settings()
-    q = sanitise_query(query)
+    return await cached("web_search", (s.search_provider, q.lower(), k), s.cache_ttl_search_s, lambda: _search(q, k, None),
+                        encode=lambda rs: [asdict(r) for r in rs], decode=lambda rows: [WebResult(**r) for r in rows])  # fmt: skip
+
+
+async def _search(q: str, k: int, client) -> list[WebResult]:
+    s = get_settings()
     if s.search_provider == "tavily":
         if not s.tavily_api_key:
             raise Upstream("web search is not configured")

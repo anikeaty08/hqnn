@@ -149,6 +149,7 @@ locals {
     { name = "BEDROCK_MODEL_ID", value = var.bedrock_model_id },
     { name = "EMBEDDING_BACKEND", value = "bedrock" },
     { name = "OPENAI_AGENTS_DISABLE_TRACING", value = "1" },
+    { name = "CACHE_URL", value = local.cache_url },
   ]
   db_url_secret = [
     { name = "DB_SECRET", valueFrom = aws_secretsmanager_secret.db.arn },

@@ -72,6 +72,11 @@ variable "batch_gpu_instance_types" {
   default = ["g5.xlarge", "g4dn.xlarge"]
 }
 
+variable "cache_node_type" {
+  type    = string
+  default = "cache.t4g.micro"
+}
+
 variable "db_instance_class" {
   type    = string
   default = "db.t4g.medium"
