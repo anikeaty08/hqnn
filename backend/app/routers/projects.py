@@ -5,6 +5,7 @@ import uuid
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, EmailStr, Field
 
+from app.agents.project_context import ProjectKnowledge
 from app.core.deps import Db, User_
 from app.services.exports import ExportService
 from app.services.molecules import MoleculeService
@@ -21,6 +22,12 @@ class ProjectIn(BaseModel):
 class ProjectPatch(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
+    ai_instructions: str | None = Field(default=None, max_length=8000)  # "" clears them
+
+
+class DocumentIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    content: str = Field(min_length=1, max_length=200_000)
 
 
 class InviteIn(BaseModel):
@@ -62,7 +69,18 @@ class StageIn(BaseModel):
 
 
 def _project(p, role: str) -> dict:
-    return {"id": str(p.id), "name": p.name, "description": p.description, "role": role, "created_at": p.created_at.isoformat()}
+    return {"id": str(p.id), "name": p.name, "description": p.description, "ai_instructions": p.ai_instructions, "role": role,
+            "created_at": p.created_at.isoformat()}  # fmt: skip
+
+
+def _document(d, full: bool = False) -> dict:
+    out = {"id": str(d.id), "title": d.title, "chars": len(d.content), "created_at": d.created_at.isoformat(),
+           "created_by": str(d.created_by) if d.created_by else None}  # fmt: skip
+    if full:
+        out["content"] = d.content
+    else:
+        out["preview"] = d.content[:240]
+    return out
 
 
 @router.post("", status_code=201)
@@ -99,7 +117,31 @@ async def get(project_id: uuid.UUID, user: User_, db: Db) -> dict:
 @router.patch("/{project_id}")
 async def patch(project_id: uuid.UUID, body: ProjectPatch, user: User_, db: Db) -> dict:
     p = await ProjectService(db).update(user.id, project_id, body.name, body.description)
-    return _project(p, "editor")
+    if body.ai_instructions is not None:
+        p = await ProjectKnowledge(db).set_instructions(user.id, project_id, body.ai_instructions)
+    _, role = await ProjectService(db).get(user.id, project_id)
+    return _project(p, role)
+
+
+# --- project knowledge: reference documents both assistants read in this project's chats and runs ---
+@router.get("/{project_id}/knowledge")
+async def list_knowledge(project_id: uuid.UUID, user: User_, db: Db) -> list[dict]:
+    return [_document(d) for d in await ProjectKnowledge(db).list(user.id, project_id)]
+
+
+@router.post("/{project_id}/knowledge", status_code=201)
+async def add_knowledge(project_id: uuid.UUID, body: DocumentIn, user: User_, db: Db) -> dict:
+    return _document(await ProjectKnowledge(db).add(user.id, project_id, body.title, body.content))
+
+
+@router.get("/{project_id}/knowledge/{doc_id}")
+async def get_knowledge(project_id: uuid.UUID, doc_id: uuid.UUID, user: User_, db: Db) -> dict:
+    return _document(await ProjectKnowledge(db).get(user.id, project_id, doc_id), full=True)
+
+
+@router.delete("/{project_id}/knowledge/{doc_id}", status_code=204)
+async def delete_knowledge(project_id: uuid.UUID, doc_id: uuid.UUID, user: User_, db: Db) -> None:
+    await ProjectKnowledge(db).delete(user.id, project_id, doc_id)
 
 
 @router.get("/{project_id}/members")

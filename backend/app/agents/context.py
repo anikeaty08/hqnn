@@ -17,6 +17,9 @@ class AppContext:
     mode: str = "ask"  # ask | discovery
     tool_results: list[str] = field(default_factory=list)  # for the output guardrail: numbers must trace here
     citations: list[dict] = field(default_factory=list)
+    tool_log: list[dict] = field(default_factory=list)  # one entry per tool call: the trace (args, result, time) and the Thinking step
+    plan: list[dict] = field(default_factory=list)  # the agent's own task list (update_plan), as last written
+    emit: object | None = None  # async callable(kind, payload) into the running turn's event stream (set by the runner)
     send: object | None = None  # async callable(dict) to this user's socket (streaming)
     has_subject: bool = False
     trusted_context: list[str] = field(default_factory=list)  # the question + subject summary: numbers here are not 'invented'

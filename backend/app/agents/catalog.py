@@ -51,6 +51,28 @@ TOOLS: dict[str, ToolSpec] = {
         ToolSpec("search_literature", **READ, est_seconds=lambda a: 3, description="RAG over PubMed abstracts"),
         ToolSpec("search_web", **READ, est_seconds=lambda a: 4, description="Web search (public knowledge only)"),
         ToolSpec("compare_molecules", **READ, est_seconds=lambda a: 3, description="Side-by-side comparison"),
+        # workspace awareness
+        ToolSpec("get_project_overview", **READ, est_seconds=lambda a: 1, description="The project: molecules by stage, targets, recent jobs"),
+        ToolSpec("query_results", **READ, est_seconds=lambda a: 1, description="Project molecules ranked by a property's latest value"),
+        ToolSpec("get_job_result", **READ, est_seconds=lambda a: 1, description="A job's status and stored result"),
+        ToolSpec("search_project_knowledge", **READ, est_seconds=lambda a: 2, description="Relevant passages of the project's reference documents"),
+        # exact chemistry
+        ToolSpec("compute_descriptors", **READ, est_seconds=lambda a: 1, description="All RDKit-computed values, rules and alerts"),
+        ToolSpec("check_constraints", **READ, est_seconds=lambda a: 1, description="A molecule against a constraint set or preset, rule by rule"),
+        ToolSpec("standardize_molecule", **READ, est_seconds=lambda a: 1, description="Clean a structure the way the platform stores it"),
+        ToolSpec("substructure_search", **READ, est_seconds=lambda a: 3, description="Molecules containing a substructure"),
+        ToolSpec("similarity_search", **READ, est_seconds=lambda a: 3, description="Nearest molecules by Tanimoto similarity"),
+        # public science databases
+        ToolSpec("chembl_bioactivity", **READ, est_seconds=lambda a: 4, description="Measured potencies against a target (ChEMBL)"),
+        ToolSpec("uniprot_target", **READ, est_seconds=lambda a: 3, description="Target biology (UniProt)"),
+        ToolSpec("pdb_structures", **READ, est_seconds=lambda a: 4, description="Experimental structures (RCSB PDB)"),
+        ToolSpec("pubmed_search", **READ, est_seconds=lambda a: 3, description="Live PubMed search"),
+        # model insight
+        ToolSpec("get_model_card", **READ, est_seconds=lambda a: 1, description="The production model and its held-out metrics"),
+        ToolSpec("compare_quantum_classical", **READ, est_seconds=lambda a: 3, description="Quantum model vs its classical twin on one molecule"),
+        # the agent's task list (a conversation feature: Discovery's plan is its own checklist)
+        ToolSpec("update_plan", kind="read", ask=True, discovery=False, needs_approval=_never, est_cents=_free, est_seconds=lambda a: 0,
+                 description="Write or update the agent's task list"),
         ToolSpec("filter_results", kind="read", ask=False, discovery=True, needs_approval=_never, est_cents=_free, est_seconds=lambda a: 1,
                  description="Filter/rank existing results by a constraint set"),
         ToolSpec("start_screening", kind="write", ask=False, discovery=True, est_seconds=lambda a: 30 + a.get("n_molecules", 0) // 10,

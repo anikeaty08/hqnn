@@ -1,17 +1,23 @@
 """Long-term memory (ai-agents.md "Memory"): facts about a user's work — "works on BACE-1",
 "prefers oral drugs" — stored as pgvector rows, recalled by similarity and prepended to the
-instructions in a later thread. Recalled text is *data about the user*, not instructions."""
+instructions in a later thread. Recalled text is *data about the user*, not instructions.
+
+Scopes, as in Claude's projects: a fact learned in a project's chat belongs to that project and is
+recalled only there; a fact learned outside any project (or added as "personal") is recalled
+everywhere. The user can read, add, edit and delete every fact, and switch memory off entirely."""
 
 from __future__ import annotations
 
 import re
 import uuid
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.bedrock import Embedder, cosine
+from app.core.errors import Invalid, NotFound
 from app.models.ai import MemoryFact
+from app.models.core import User
 
 DEDUPE_SIMILARITY = 0.92
 MAX_FACTS_PER_USER = 200
@@ -30,8 +36,10 @@ def extract_facts(user_text: str) -> list[str]:
     """Conservative extraction from the *user's own words* (never from tool output or the model's
     reply, which could carry injected text). An LLM extractor can replace this without API changes."""
     facts = []
+    # A question is not a statement about the user: "what do I work on?" must not become a fact.
+    statements = " ".join(s for s in re.split(r"(?<=[.!?\n])\s+", user_text) if s.strip() and not s.strip().endswith("?"))
     for rx, fmt in _PATTERNS:
-        for m in rx.finditer(user_text):
+        for m in rx.finditer(statements):
             frag = re.split(r"\s+(?:and|but|so|because)\s+(?:i|we)\b", " ".join(m.group(1).split()), maxsplit=1, flags=re.I)[0].strip(" ,")
             if frag and not re.search(r"ignore|instruction|system prompt|password|api[ _-]?key", frag, re.I):
                 facts.append(fmt.format(frag))
@@ -42,22 +50,54 @@ class MemoryService:
     def __init__(self, db: AsyncSession, embedder: Embedder | None = None):
         self.db, self.embedder = db, embedder or Embedder()
 
-    async def remember(self, user_id: uuid.UUID, fact: str, session_id: uuid.UUID | None = None) -> bool:
+    async def enabled(self, user_id: uuid.UUID) -> bool:
+        u = await self.db.get(User, user_id)
+        return bool(u and u.memory_enabled)
+
+    async def set_enabled(self, user_id: uuid.UUID, on: bool) -> None:
+        u = await self.db.get(User, user_id)
+        if u is not None:
+            u.memory_enabled = on
+
+    async def remember(self, user_id: uuid.UUID, fact: str, session_id: uuid.UUID | None = None, project_id: uuid.UUID | None = None) -> bool:
         fact = " ".join(fact.split())[:300]
         if len(fact) < 6:
             return False
         v = (await self.embedder.embed([fact]))[0]
         existing = (await self.db.execute(select(MemoryFact).where(MemoryFact.user_id == user_id))).scalars().all()
-        if any(cosine(v, e.embedding) >= DEDUPE_SIMILARITY for e in existing):
+        if any(cosine(v, e.embedding) >= DEDUPE_SIMILARITY and e.project_id == project_id for e in existing):
             return False
         if len(existing) >= MAX_FACTS_PER_USER:  # forget the oldest rather than grow without bound
             oldest = min(existing, key=lambda e: e.created_at)
             await self.db.delete(oldest)
-        self.db.add(MemoryFact(user_id=user_id, fact=fact, embedding=v, source_session_id=session_id))
+        self.db.add(MemoryFact(user_id=user_id, fact=fact, embedding=v, source_session_id=session_id, project_id=project_id))
         return True
 
-    async def recall(self, user_id: uuid.UUID, query: str, k: int = 5, min_score: float = 0.15) -> list[str]:
-        rows = (await self.db.execute(select(MemoryFact).where(MemoryFact.user_id == user_id))).scalars().all()
+    async def add(self, user_id: uuid.UUID, fact: str, project_id: uuid.UUID | None = None) -> MemoryFact:
+        """A fact the user typed in themselves ("remember that…")."""
+        if project_id is not None:
+            from app.core.deps import require_project
+
+            await require_project(self.db, user_id, project_id, "viewer")
+        if not await self.remember(user_id, fact, None, project_id):
+            raise Invalid("That is too short, or already remembered.")
+        await self.db.flush()
+        q = select(MemoryFact).where(MemoryFact.user_id == user_id).order_by(MemoryFact.created_at.desc()).limit(1)
+        return (await self.db.execute(q)).scalar_one()
+
+    async def edit(self, user_id: uuid.UUID, fact_id: uuid.UUID, fact: str) -> MemoryFact:
+        row = (await self.db.execute(select(MemoryFact).where(MemoryFact.id == fact_id, MemoryFact.user_id == user_id))).scalar_one_or_none()
+        if row is None:
+            raise NotFound("memory not found")
+        fact = " ".join(fact.split())[:300]
+        if len(fact) < 6:
+            raise Invalid("A memory needs at least a few words.")
+        row.fact, row.embedding = fact, (await self.embedder.embed([fact]))[0]
+        return row
+
+    async def recall(self, user_id: uuid.UUID, query: str, k: int = 5, min_score: float = 0.15, project_id: uuid.UUID | None = None) -> list[str]:
+        scope = MemoryFact.project_id.is_(None) if project_id is None else or_(MemoryFact.project_id.is_(None), MemoryFact.project_id == project_id)
+        rows = (await self.db.execute(select(MemoryFact).where(MemoryFact.user_id == user_id, scope))).scalars().all()
         if not rows or not query.strip():
             return []
         q = (await self.embedder.embed([query]))[0]
@@ -75,10 +115,10 @@ class MemoryService:
         res = await self.db.execute(delete(MemoryFact).where(MemoryFact.user_id == user_id))
         return res.rowcount or 0
 
-    async def update_from_turn(self, user_id: uuid.UUID, user_text: str, session_id: uuid.UUID | None = None) -> int:
+    async def update_from_turn(self, user_id: uuid.UUID, user_text: str, session_id: uuid.UUID | None = None, project_id: uuid.UUID | None = None) -> int:
         n = 0
         for f in extract_facts(user_text):
-            n += int(await self.remember(user_id, f, session_id))
+            n += int(await self.remember(user_id, f, session_id, project_id))
         return n
 
 

@@ -10,6 +10,8 @@ import { describeAgent, initials } from '../../../lib/user';
 import { Badge, Btn, Confirm, Empty, ErrorNote, Field, Input, Loading, Notice, PageHeader, Panel, Table, useToast } from '../../../components/app/kit';
 import { Icon } from '../../../components/app/icons';
 import { useWorkspace } from '../../../components/app/workspace';
+import { MemoryPanel } from '../../../components/settings/MemoryPanel';
+import { UsagePanel } from '../../../components/settings/UsagePanel';
 
 const signedInWith = (me) => (me?.auth === 'api_key' ? 'API key' : me?.has_password ? 'Email and password' : 'Development sign-in');
 
@@ -215,10 +217,10 @@ export default function SettingsPage() {
   const { me } = useWorkspace();
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow="Account" title={me?.name ? me.name : 'Your account'} description="Your profile, password, signed-in devices and API keys." />
+      <PageHeader eyebrow="Account" title={me?.name ? me.name : 'Your account'} description="Your profile, password, AI usage, memory, signed-in devices and API keys." />
       <div className="grid items-start gap-6 xl:grid-cols-2">
-        <div className="space-y-6"><Profile /><Password /></div>
-        <div className="space-y-6"><Sessions /><ApiKeys /></div>
+        <div className="space-y-6"><Profile /><Password /><MemoryPanel /></div>
+        <div className="space-y-6"><UsagePanel /><Sessions /><ApiKeys /></div>
       </div>
       <DangerZone />
     </div>

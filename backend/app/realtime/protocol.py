@@ -36,6 +36,7 @@ class ChatSend(BaseModel):
     text: str = Field(min_length=1, max_length=8000)
     parent_id: uuid.UUID | None = None  # the message this one replies to (the branch being continued)
     edit_of: uuid.UUID | None = None  # editing: a new version beside this message, not a reply to it
+    project_id: uuid.UUID | None = None  # a new chat started inside a project; ignored for an existing chat
 
 
 class ChatEdit(BaseModel):

@@ -499,3 +499,115 @@ async def test_questions_about_the_user_recall_their_newest_facts_even_without_w
         m = memory.MemoryService(db)
         got = await m.recall(users["alice"], "Which protein target do I work on?")
         assert "works on BACE-1 inhibitors for Alzheimer's disease" in got and "kinases" not in " ".join(got)
+
+
+# ---------------- Thinking steps are stored with the answer, so history shows them ----------------
+def test_step_recorder_turns_the_stream_into_notes_tools_and_checks():
+    from app.agents.steps import StepRecorder, arg_summary, result_summary
+
+    r = StepRecorder()
+    r.token("Let me look this up. ")
+    r.tool("lookup_pubchem")
+    r.tool("search_literature")
+    r.token("A draft with an invented 42.")
+    r.reset("unverified")
+    r.token("I should predict first.")
+    r.reset("plan")
+    r.token("The final answer text")  # still pending at the end: it is the answer, not a step
+    steps, ms = r.finish([
+        {"tool": "lookup_pubchem", "detail": "aspirin", "result": "done"},
+        {"tool": "search_literature", "detail": "aspirin hERG", "result": "no matches"},
+    ])  # fmt: skip
+    assert steps == [
+        {"kind": "note", "text": "Let me look this up."},
+        {"kind": "tool", "tool": "lookup_pubchem", "detail": "aspirin", "result": "done"},
+        {"kind": "tool", "tool": "search_literature", "detail": "aspirin hERG", "result": "no matches"},
+        {"kind": "check"},
+        {"kind": "note", "text": "I should predict first."},
+    ]
+    assert ms >= 0
+    assert arg_summary({"query": "x" * 200}).endswith("…") and arg_summary({"smiles_list": ["C", "CC", "CCC", "CCCC"]}) == "C, CC, CCC +1"
+    assert arg_summary({"unrelated": 1}) is None
+    assert result_summary({"results": []}) == "no matches" and result_summary({"results": [1, 2]}) == "2 results"
+    assert result_summary({"error": "not_found", "message": "no such molecule"}) == "error: no such molecule"
+
+
+async def test_thinking_steps_are_stored_and_returned_with_history(users, client):
+    from tests.conftest import auth
+
+    def tool(ctx):
+        ctx.tool_results.append(json.dumps({"logp": 1.31}))
+        ctx.tool_log.append({"tool": "lookup_pubchem", "detail": "aspirin", "result": "done"})
+        return ("tool_call", {"tool": "lookup_pubchem"})
+
+    runner = FakeRunner([("token", "Looking up aspirin."), tool, ("token", "LogP is 1.31."), ("final", answer("LogP is 1.31."))])
+    res, frames = await ask(AskService(runner), users["alice"], "LogP of aspirin?")
+    done = frames[-1]
+    want = [{"kind": "note", "text": "Looking up aspirin."}, {"kind": "tool", "tool": "lookup_pubchem", "detail": "aspirin", "result": "done"}]
+    assert done["steps"] == want and isinstance(done["thought_ms"], int)
+    sid = done["session_id"]
+    rows = (await client.get(f"/chat/sessions/{sid}/messages", headers=auth("alice"))).json()
+    reply = next(r for r in rows if r["role"] == "assistant")
+    assert reply["steps"] == want and reply["thought_ms"] == done["thought_ms"]
+    assert next(r for r in rows if r["role"] == "user")["steps"] == []
+
+
+async def test_a_refused_draft_is_recorded_as_a_recheck(users):
+    bad = ("final", answer("The LogP is 9.99."))  # no tool returned 9.99: the number check refuses it
+    good = [lambda ctx: (ctx.tool_results.append(json.dumps({"logp": 1.31})), ("tool_call", {"tool": "lookup_pubchem"}))[1], ("final", answer("The LogP is 1.31."))]
+    res, frames = await ask(AskService(FakeRunner([bad], good)), users["alice"], "What is the LogP of aspirin?")
+    assert frames[-1]["text"] == "The LogP is 1.31."
+    assert [s["kind"] for s in frames[-1]["steps"]] == ["check", "tool"]
+
+
+# ---------------- a dropped model connection is retried, not shown as a failure ----------------
+class InternalServerError(Exception):  # same class name LiteLLM raises for "Server disconnected"
+    pass
+
+
+class FlakyRunner(FakeRunner):
+    def __init__(self, fails, *turns):
+        super().__init__(*turns)
+        self.fails = fails
+
+    async def stream(self, ctx, session, user_text, stricter):
+        self.calls += 1
+        if self.fails:
+            self.fails -= 1
+            yield "token", "half a dra"
+            raise InternalServerError("AnthropicException - Server disconnected")
+        for ev in self.turns.pop(0):
+            yield ev
+
+
+async def test_a_dropped_connection_is_retried_and_the_draft_discarded(users, monkeypatch):
+    from app.agents import ask as ask_mod
+
+    monkeypatch.setattr(ask_mod, "RETRY_BACKOFF_S", 0)
+    runner = FlakyRunner(1, [("final", answer("Aspirin is acetylsalicylic acid."))])
+    res, frames = await ask(AskService(runner), users["alice"], "What is the LogP of aspirin?")
+    assert runner.calls == 2 and frames[-1]["type"] == "chat.done" and frames[-1]["text"] == "Aspirin is acetylsalicylic acid."
+    assert {"type": "chat.reset", "session_id": frames[-1]["session_id"], "reason": "retry"} in frames
+    assert [s["kind"] for s in frames[-1]["steps"]] == ["retry"]
+
+
+async def test_a_connection_that_keeps_dropping_ends_with_a_clear_error(users, monkeypatch):
+    from app.agents import ask as ask_mod
+
+    monkeypatch.setattr(ask_mod, "RETRY_BACKOFF_S", 0)
+    runner = FlakyRunner(5)
+    res, frames = await ask(AskService(runner), users["alice"], "What is the LogP of aspirin?")
+    assert runner.calls == 3 and res["error"] == "model_unavailable"  # first try + 2 retries
+    assert frames[-1]["type"] == "chat.error" and "dropping the connection" in frames[-1]["message"]
+
+
+def test_transient_detection_follows_wrapped_causes_but_not_real_errors():
+    from app.agents.ask import is_transient
+
+    class AuthenticationError(Exception):
+        pass
+
+    wrapped = RuntimeError("stream failed")
+    wrapped.__cause__ = InternalServerError("disconnected")
+    assert is_transient(InternalServerError()) and is_transient(TimeoutError()) and is_transient(wrapped)
+    assert not is_transient(AuthenticationError("bad key")) and not is_transient(ValueError("bad request"))

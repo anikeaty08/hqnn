@@ -36,6 +36,11 @@ async def llm_on_topic(text: str) -> bool:
             ),
             timeout=8,
         )
+        u = getattr(resp, "usage", None)
+        if u is not None:
+            from app.services import usage
+
+            await usage.record(usage.current_user.get(), "relevance", get_settings().bedrock_model_id, getattr(u, "prompt_tokens", 0), getattr(u, "completion_tokens", 0))
         verdict = (resp.choices[0].message.content or "").strip().upper()
         return not verdict.startswith("NO")
     except Exception:  # classifier unavailable: let the main agent decide
