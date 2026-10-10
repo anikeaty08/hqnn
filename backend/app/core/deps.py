@@ -62,7 +62,7 @@ async def _upsert_user(db: AsyncSession, sub: str, email: str, name: str | None)
 
 async def get_user(
     request: Request,
-    db: Annotated[AsyncSession, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db, scope="function")],
     authorization: Annotated[str | None, Header()] = None,
     x_api_key: Annotated[str | None, Header()] = None,
 ) -> CurrentUser:
@@ -87,7 +87,10 @@ async def get_user(
 
 
 User_ = Annotated[CurrentUser, Depends(get_user)]
-Db = Annotated[AsyncSession, Depends(get_db)]
+# scope="function": the transaction commits when the route returns, BEFORE the response is sent. With the
+# default ("request") the commit ran after the client already had its answer, so a read sent right after
+# a write could still see the old data (3 stale reads in 40 write-then-read pairs, measured).
+Db = Annotated[AsyncSession, Depends(get_db, scope="function")]
 
 
 async def get_role(db: AsyncSession, user_id: uuid.UUID, project_id: uuid.UUID) -> str | None:
