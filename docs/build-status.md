@@ -23,3 +23,26 @@ Full backend suite at the last full run: 447 passed, 3 skipped (later phases ran
 
 Done earlier: password accounts + revocable sessions + local-time greeting (`tests/test_auth.py`),
 Thinking steps stored with each answer + cross-tab sync (`tests/test_ask.py`).
+
+## Final verification pass (2026-10-10)
+
+Everything below was run against the live stack (API + worker + Postgres + Redis + the trained models).
+
+| Check | Result |
+|---|---|
+| Production models serving | `hqnn` and `hqnn-classical`: 47 endpoints, confidence, classical twin; Quantum Lab lists both |
+| API sweep (`scripts/api_sweep.py`) | 110 operations: none answer without sign-in, no server errors on junk input, no cross-project reads |
+| Live flows (`scripts/live_flows.py`) | predict, cache, Quantum Lab, Studio on the worker: pass |
+| Agent journeys (`scripts/agent_journeys.py`) | 20/20 over the real WebSocket |
+| Predict journeys in the browser | 10/10 (aspirin, caffeine, sodium oxide, typo, gibberish, bad SMILES, salt, huge molecule, empty input) |
+| Agent UI in the browser | multi-step plan, tool steps, Run details, usage meter, alert toggle, memory: pass |
+| Project tabs, project chat, history, memory settings | pass |
+| IBM hardware | ran on `ibm_fez` (16 molecules, 4,000 shots): classification agreement 89.8% |
+
+Found and fixed during this pass: memory failing for the non-root container user; reads right after a write
+seeing old data (commit now precedes the response); the usage meter reading 0% (streamed calls were not
+metered); a narrated plan shown as the final answer when it named "BACE1"; two-part questions answered
+half-way; restoring an unknown Trash type returning 500; "nearest drugs" from a 48-entry hand list
+(now DrugCentral, 4,029); unscorable molecules (sodium oxide) shown as a report of zeros.
+
+Not in scope: AWS deployment, Cognito wiring, the 3D viewer, the literature seed (waiting for the user's list).
