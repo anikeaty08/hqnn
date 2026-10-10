@@ -21,6 +21,7 @@ class User(IdMixin, CreatedAtMixin, Base):
     display_name: Mapped[str | None] = mapped_column(String(200))
     password_hash: Mapped[str | None] = mapped_column(String(255))  # local email+password accounts only
     memory_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)  # Ask AI may remember facts
+    email_alerts: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)  # email when a long job finishes
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 

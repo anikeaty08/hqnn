@@ -235,9 +235,15 @@ class JobRunner:
                 job.result = result
             await audit.record(db, None, "job", job.id, f"finish:{status}", actor_kind="system")
             await emit(db, job.owner_id, "job.done", {"job_id": str(job.id), "status": status, "result_url": (result or {}).get("result_url"), "error": error}, job.id)
+            text = notification_text(job.kind, status, result or {})
             if job.kind != "agent_run":
-                db.add(Notification(user_id=job.owner_id, job_id=job.id, text=notification_text(job.kind, status, result or {})))
+                db.add(Notification(user_id=job.owner_id, job_id=job.id, text=text))
             await self._wake_parent_step(db, job, status)
+            alert = await _email_alert(db, job, status, text)
+        if alert is not None:  # after the commit: a slow or failing mail server never touches the job's transaction
+            from app.clients.email import send_email
+
+            await send_email(*alert)
 
     async def _wake_parent_step(self, db, job: Job, status: str) -> None:
         """A Discovery step waiting on this job moves on; the run itself held no worker meanwhile."""
@@ -283,6 +289,34 @@ class JobRunner:
             if msg is None:
                 continue
             await self.handle(msg)
+
+
+EMAIL_KINDS = {"batch_screen", "generation", "docking", "training", "render", "retrosynthesis", "report", "agent_run"}
+
+
+async def _email_alert(db, job: Job, status: str, text: str) -> tuple[str, str, str, str] | None:
+    """(to, subject, text, html) for a long job the owner wants emails about, else None."""
+    from app.config import get_settings
+    from app.models.base import as_utc
+    from app.models.core import User
+
+    s = get_settings()
+    if job.kind not in EMAIL_KINDS or status not in ("succeeded", "failed") or job.started_at is None:
+        return None
+    if (as_utc(job.finished_at) - as_utc(job.started_at)).total_seconds() < s.email_min_job_seconds:
+        return None
+    user = await db.get(User, job.owner_id)
+    if user is None or not user.email_alerts or user.deleted_at is not None:
+        return None
+    from app.emails.templates import job_finished
+    from app.models.core import Project
+
+    if job.kind == "agent_run":
+        text = "Every step has run and the research report is ready." if status == "succeeded" else "The campaign stopped with an error. Open it to see which step failed."
+    project = (await db.get(Project, job.project_id)).name if job.project_id else None
+    link = f"{s.app_url.rstrip('/')}/app/jobs?job={job.id}"
+    mail = job_finished(job.kind, status, text, job.result or {}, link, project)
+    return user.email, mail.subject, mail.text, mail.html
 
 
 def notification_text(kind: str, status: str, result: dict) -> str:
