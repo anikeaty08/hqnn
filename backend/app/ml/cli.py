@@ -146,7 +146,7 @@ def cmd_train(a) -> int:
         )
         return 0
     base = ModelConfig(
-        in_features=0, core="quantum" if not a.classical else "classical", circuit=_circuit(a)
+        in_features=0, core="quantum" if not a.classical else "classical", circuit=_circuit(a), dropout=a.dropout
     )
     v = fit_ensemble(
         prep,
@@ -155,7 +155,7 @@ def cmd_train(a) -> int:
         base,
         TrainConfig(
             epochs=a.epochs, patience=a.patience, seed=a.seed, batch_size=a.batch_size, lr=a.lr,
-            task_weighting=a.task_weighting,
+            task_weighting=a.task_weighting, weight_decay=a.weight_decay, lr_schedule=a.lr_schedule,
         ),
         n_members=a.members,
         on_progress=print,
@@ -263,6 +263,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--lr", type=float, default=1e-3)
     s.add_argument("--task-weighting", choices=("uniform", "inv_sqrt"), default="uniform")
     s.add_argument("--jobs", type=int, default=1, help="train ensemble members in parallel processes")
+    s.add_argument("--dropout", type=float, default=0.1)
+    s.add_argument("--weight-decay", type=float, default=1e-5)
+    s.add_argument("--lr-schedule", choices=("constant", "plateau"), default="constant")
     s = sub.add_parser("promote")
     s.set_defaults(fn=cmd_promote)  # noqa: E702
     s.add_argument("--registry", default="models")

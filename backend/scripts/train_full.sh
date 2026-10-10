@@ -29,10 +29,13 @@ declare -A SETUPS=(
   [sqrtw]="--feature-map angle --layers 2 --task-weighting inv_sqrt"
   [reupload]="--feature-map reupload --layers 2 --task-weighting inv_sqrt"
   [deep]="--feature-map angle --layers 4 --task-weighting inv_sqrt"
+  # the first four overfit after ~5 epochs (weight decay 1e-5, dropout 0.1, constant lr): regularised variants
+  [deep_reg]="--feature-map angle --layers 4 --task-weighting inv_sqrt --dropout 0.3 --weight-decay 1e-2 --lr-schedule plateau"
+  [sqrtw_reg]="--feature-map angle --layers 2 --task-weighting inv_sqrt --dropout 0.3 --weight-decay 1e-2 --lr-schedule plateau"
 )
 
 step "selection: ${#SETUPS[@]} set-ups x 1 member, $PARALLEL at a time, $((CPUS / PARALLEL)) threads each"
-for name in base sqrtw reupload deep; do
+for name in base sqrtw reupload deep deep_reg sqrtw_reg; do
   if ls "$WORK/selection/$name/hqnn"/v*/metrics.json >/dev/null 2>&1; then
     echo "--- $name: already trained, reusing"; continue
   fi
@@ -42,7 +45,7 @@ for name in base sqrtw reupload deep; do
     --members 1 --checkpoint-dir "$WORK/checkpoints/selection_$name" ${SETUPS[$name]} $EXTRA > "$WORK/logs/selection_$name.log" 2>&1 &
 done
 wait
-for name in base sqrtw reupload deep; do
+for name in base sqrtw reupload deep deep_reg sqrtw_reg; do
   ls "$WORK/selection/$name/hqnn"/v*/metrics.json >/dev/null 2>&1 || die "selection run $name (see $WORK/logs/selection_$name.log)"
 done
 python scripts/select_config.py "$WORK/selection" base > "$WORK/selection.json" || die "selection"
