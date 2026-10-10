@@ -150,7 +150,7 @@ def looks_like_plan(text: str) -> bool:
     """A reply that only announces the next step ("I'll look up aspirin...") is not an answer. A short
     reply that begins with an intention and states no finding is treated as a plan."""
     t = " ".join(text.split())
-    if re.search(r"\d", t):
+    if re.search(r"(?<![A-Za-z0-9])\d", t):  # a stated number is a finding; the 1 in "BACE1" or the 4 in "CYP3A4" is just a name
         return False
     if _PLAN_START.match(t) and len(t) < 260:
         return True

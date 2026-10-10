@@ -106,3 +106,12 @@ async def test_usage_endpoint(client, users):
 
 
 _ = uuid
+
+
+def test_both_agents_ask_the_model_provider_for_token_counts():
+    """Without include_usage a streamed call reports zero tokens, so the meter and the allowance read ~0."""
+    pytest.importorskip("agents")
+    from app.agents.wiring import build_ask_agent, build_planner_agent
+
+    for agent in (build_ask_agent(lambda *a: None), build_planner_agent()):
+        assert agent.model_settings.include_usage is True, agent.name

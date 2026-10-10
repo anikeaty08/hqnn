@@ -126,6 +126,8 @@ def build_guardrails() -> tuple[list[Any], list[Any]]:
 
 
 def build_ask_agent(emit, force_tool: bool = False) -> Any:
+    # include_usage=True matters: a streamed model call reports no token counts unless asked, and the
+    # usage meter, the daily cap and any subscription allowance are all built on those counts.
     configure_sdk()
     from agents import Agent, ModelSettings, RunContextWrapper
 
@@ -135,7 +137,7 @@ def build_ask_agent(emit, force_tool: bool = False) -> Any:
         return instructions.ASK + ctx.context.extra_instructions
 
     return Agent[AppContext](
-        name="Ask", instructions=dynamic_instructions, model=model(), model_settings=ModelSettings(temperature=0.2, tool_choice="required" if force_tool else None), tools=build_tools(),
+        name="Ask", instructions=dynamic_instructions, model=model(), model_settings=ModelSettings(temperature=0.2, include_usage=True, tool_choice="required" if force_tool else None), tools=build_tools(),
         input_guardrails=ins, output_guardrails=outs, output_type=AskAnswer, hooks=build_hooks(emit),
     )  # fmt: skip
 
@@ -158,5 +160,5 @@ def build_planner_agent() -> Any:
     def dynamic_instructions(ctx: RunContextWrapper[AppContext], agent) -> str:
         return instructions.DISCOVERY_PLANNER + ctx.context.extra_instructions  # the project's instructions and knowledge
 
-    return Agent[AppContext](name="Discovery planner", instructions=dynamic_instructions, model=model(), model_settings=ModelSettings(temperature=0.2),
+    return Agent[AppContext](name="Discovery planner", instructions=dynamic_instructions, model=model(), model_settings=ModelSettings(temperature=0.2, include_usage=True),
                              tools=tools, input_guardrails=ins, output_type=PlannerChoice)  # fmt: skip
