@@ -55,14 +55,15 @@ services:
       REDIS_URL: "redis://redis:6379/0"
       QUEUE_BACKEND: "redis"
       MEMORY_BACKEND: "mem0"
-      MEM0_HISTORY_PATH: "/srv/.data/mem0_history.db"
-      FASTEMBED_CACHE_PATH: "/srv/.data/fastembed"  # the embedding model is downloaded once, then kept
+      MEM0_HISTORY_PATH: "/srv/mem0/history.db"
+      FASTEMBED_CACHE_PATH: "/srv/mem0/fastembed"  # the embedding model is downloaded once, then kept in the volume
+      HF_HOME: "/srv/mem0/hf"  # Hugging Face's own cache: the app user has no home directory
     depends_on:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }
     ports: ["8000:8000"]
-    volumes: ["./.data:/srv/.data"]
+    volumes: ["./.data:/srv/.data", "mem0data:/srv/mem0"]
   worker:
     build: { context: ., args: { EXTRAS: "chem,ai,ml,memory" } }
     command: ["python", "-m", "app.worker", "--queue", "cpu"]
@@ -76,7 +77,7 @@ services:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }
-    volumes: ["./.data:/srv/.data"]
+    volumes: ["./.data:/srv/.data", "mem0data:/srv/mem0"]
     healthcheck: *worker-healthcheck
 
   # Heavy jobs need Torch/PennyLane/Vina, kept out of the lean API and CPU-worker image.
@@ -170,4 +171,4 @@ services:
       MLFLOW_TRACKING_URI: "http://mlflow:5000"
     ports: ["127.0.0.1:8888:8888"]
     volumes: *phase1-volumes
-volumes: { pgdata: {}, mlflow: {}, aizynth: {} }
+volumes: { pgdata: {}, mlflow: {}, aizynth: {}, mem0data: {} }
