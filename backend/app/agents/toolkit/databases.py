@@ -23,6 +23,43 @@ EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 _ACCESSION = re.compile(r"^[OPQ][0-9][A-Z0-9]{3}[0-9]$|^[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2}$")
 
 
+_growing: set[str] = set()
+
+
+def grow_index(pmids: list[str]) -> None:
+    """Add the abstracts of papers a live search found to the platform's literature index, in the
+    background, so the next question on the topic is answered from full abstracts by search_literature.
+    Never blocks or fails the search that triggered it."""
+    import asyncio
+
+    from app.config import get_settings
+
+    new = [p for p in pmids if p and p not in _growing]
+    if not get_settings().literature_autogrow or not new:
+        return
+    _growing.update(new)
+
+    async def run() -> None:
+        from app.core.db import session_scope
+        from app.services.literature import LiteratureService
+
+        try:
+            async with session_scope() as db:
+                svc = LiteratureService(db)
+                await svc.ingest(await svc.fetch_pmids(new))
+        except Exception:  # noqa: BLE001
+            import logging
+
+            logging.getLogger(__name__).warning("could not add %d papers to the literature index", len(new), exc_info=True)
+        finally:
+            _growing.difference_update(new)
+
+    try:
+        asyncio.get_running_loop().create_task(run())
+    except RuntimeError:
+        _growing.difference_update(new)
+
+
 def _clean(q: str, field: str = "query", n: int = 200) -> str:
     q = " ".join((q or "").split())
     if not q or len(q) > n:
@@ -169,6 +206,7 @@ async def pubmed_search(ctx: AppContext, query: str, limit: int = 5) -> dict:
         return {"count": int(ids.get("count", 0)), "papers": papers}
 
     res = await cached("pubmed", (query.lower(), limit), DAY, fetch)
+    grow_index([p["pmid"] for p in res["papers"]])
     for p in res["papers"]:
         ctx.citations.append({"kind": "literature", "id": f"PMID:{p['pmid']}", "title": p.get("title") or "", "url": f"https://pubmed.ncbi.nlm.nih.gov/{p['pmid']}/"})
     return {"label": UNTRUSTED, "source": "PubMed (live search)", **res}

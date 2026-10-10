@@ -6,7 +6,7 @@ A web platform that predicts drug properties with a hybrid quantum-classical mod
 
 The research question sits at the centre of the product: *does an HQNN hold its own against classical models in early-stage drug screening?* Every prediction can be run with the quantum model, a classical model, or both side by side.
 
-> **Status:** system design complete. **Phase 1 (research core) and the backend scaffold are implemented** in [`backend/`](backend/README.md); first real benchmark results are in [`docs/results/phase1-benchmark.md`](docs/results/phase1-benchmark.md). The frontend is not started. Implementation follows the build phases in [section 7](#7-build-phases).
+> **Status:** phases 1–6 are implemented and tested locally: the research core, the platform API, jobs and realtime, Ask AI, Generative Studio with docking and renders, and Agentic Discovery, with a Next.js frontend for every section in [`frontend/`](frontend/). Projects are the shared layer for both assistants: instructions, knowledge, chats and memory per project. The full multi-task HQNN ensemble and its classical twin are being trained; until they are promoted, predictions show RDKit-computed values only. **Phase 7 (AWS launch) is not done:** Terraform validates but has not been applied. Phase 1 benchmark results are in [`docs/results/phase1-benchmark.md`](docs/results/phase1-benchmark.md); what is built and how it was verified is tracked in [`docs/build-status.md`](docs/build-status.md).
 
 ---
 
@@ -75,8 +75,11 @@ Both are built on the **OpenAI Agents SDK**, running **Claude on Amazon Bedrock*
 - **Context-aware** — Ask AI receives the subject on screen, so "why is this toxic?" needs no setup.
 - **Real tool calling** — the agents call the same services as the website, so every number comes from our models, not the language model.
 - **Result analysis** — explain patterns, compare candidates, summarise experiments.
-- **Literature and web search** — RAG over PubMed abstracts in pgvector, plus a web search tool; every claim is cited.
-- **Long-term memory** — facts about the user's work are recalled across threads.
+- **Literature and web search** — RAG over PubMed abstracts in pgvector (grown by every live PubMed search), live PubMed, plus a web search tool the model may choose; every claim is cited.
+- **Science databases** — measured potencies from ChEMBL, target biology from UniProt, structures from the RCSB PDB, labelled as measured rather than predicted.
+- **Projects as context** — each project carries instructions and a knowledge library that both agents use, with its chats grouped inside it.
+- **Long-term memory** — facts about the user's work are recalled across threads; facts learned in a project stay in that project, and the user can edit, delete or switch memory off.
+- **Visible work** — the agent keeps a task list for multi-step questions, and every answer has a trace of the tools it ran, their inputs and their timing.
 - **Workflow tracking** — Discovery shows its plan as a live checklist with step results as they arrive.
 - **Human approval gates** — anything slow or paid stops and asks first: large screening, generation, docking, quantum hardware.
 - **AI Research Report** — a finished campaign becomes a structured report where every number links to the step that produced it.
