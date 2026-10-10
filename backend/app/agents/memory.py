@@ -122,6 +122,64 @@ class MemoryService:
         return n
 
 
+class NativeStore:
+    """The built-in store (pattern extraction, our own pgvector rows) behind the same interface as Mem0Store."""
+
+    def __init__(self, db: AsyncSession):
+        self.db, self.svc = db, MemoryService(db)
+
+    @staticmethod
+    def _row(f: MemoryFact) -> dict:
+        return {"id": str(f.id), "fact": f.fact, "created_at": f.created_at.isoformat() if f.created_at else None,
+                "project_id": str(f.project_id) if f.project_id else None}  # fmt: skip
+
+    async def learn(self, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, project_id: uuid.UUID | None) -> int:
+        return await self.svc.update_from_turn(user_id, text, session_id, project_id)
+
+    async def recall(self, user_id: uuid.UUID, query: str, project_id: uuid.UUID | None, k: int = 5) -> list[str]:
+        return await self.svc.recall(user_id, query, k=k, project_id=project_id)
+
+    async def list(self, user_id: uuid.UUID, project_id: uuid.UUID | None = None) -> list[dict]:
+        q = select(MemoryFact).where(MemoryFact.user_id == user_id)
+        if project_id is not None:
+            q = q.where(MemoryFact.project_id == project_id)
+        return [self._row(f) for f in (await self.db.execute(q.order_by(MemoryFact.created_at.desc()).limit(200))).scalars()]
+
+    async def add(self, user_id: uuid.UUID, fact: str, project_id: uuid.UUID | None) -> dict:
+        return self._row(await self.svc.add(user_id, fact, project_id))
+
+    async def edit(self, user_id: uuid.UUID, memory_id: str, fact: str) -> dict:
+        return self._row(await self.svc.edit(user_id, uuid.UUID(str(memory_id)), fact))
+
+    async def delete(self, user_id: uuid.UUID, memory_id: str) -> None:
+        f = (await self.db.execute(select(MemoryFact).where(MemoryFact.id == uuid.UUID(str(memory_id)), MemoryFact.user_id == user_id))).scalar_one_or_none()
+        if f is None:
+            raise NotFound("memory not found")
+        await self.db.delete(f)
+
+    async def forget_all(self, user_id: uuid.UUID) -> None:
+        await self.svc.forget_all(user_id)
+
+
+def memory_store(db: AsyncSession):
+    """The configured long-term memory: mem0 (MEMORY_BACKEND=mem0) or the built-in store."""
+    from app.config import get_settings
+
+    if get_settings().memory_backend == "mem0":
+        from app.agents.memory_mem0 import Mem0Store
+
+        return Mem0Store()
+    return NativeStore(db)
+
+
+async def check_scope(db: AsyncSession, user_id: uuid.UUID, project_id: uuid.UUID | None) -> None:
+    """A fact can only be put in a project the user belongs to."""
+    if project_id is not None:
+        from app.core.deps import require_project
+
+        await require_project(db, user_id, project_id, "viewer")
+
+
 def format_for_instructions(facts: list[str]) -> str:
     if not facts:
         return ""

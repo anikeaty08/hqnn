@@ -44,6 +44,14 @@ class Settings(BaseSettings):
     ask_max_turns: int = 8
     discovery_max_steps: int = 12
 
+    # long-term memory backend: "native" (built-in extractor) or "mem0" (the mem0 library on our Postgres)
+    memory_backend: Literal["native", "mem0"] = "native"
+    mem0_llm_model: str = ""  # LiteLLM model id for mem0's fact extraction; empty = BEDROCK_MODEL_ID
+    mem0_embedder: Literal["fastembed", "aws_bedrock"] = "fastembed"  # local CPU model, or Titan in AWS
+    mem0_embed_model: str = "BAAI/bge-small-en-v1.5"
+    mem0_embed_dims: int = 384
+    mem0_collection: str = "mem0_memories"
+    mem0_history_path: str = "/tmp/mem0_history.db"
     literature_autogrow: bool = True  # papers found by a live PubMed search are added to the RAG index in the background
     prepared_dir: str = "./data/prepared"  # output of `python -m app.ml.cli build`
     registry_dir: str = ""  # model registry root; default <local_storage_dir>/models

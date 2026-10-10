@@ -46,14 +46,17 @@ services:
     depends_on:
       db: { condition: service_healthy }
   api:
-    # `ml` serves the trained HQNN models; without it Predict falls back to RDKit-computed values only
-    build: { context: ., args: { EXTRAS: "chem,ai,ml" } }
+    # `ml` serves the trained HQNN models (without it Predict shows RDKit-computed values only); `memory` is mem0
+    build: { context: ., args: { EXTRAS: "chem,ai,ml,memory" } }
     env_file: .env
     environment:
       DATABASE_URL: "postgresql+asyncpg://hqnn:hqnn@db:5432/hqnn"
       MLFLOW_TRACKING_URI: "http://mlflow:5000"
       REDIS_URL: "redis://redis:6379/0"
       QUEUE_BACKEND: "redis"
+      MEMORY_BACKEND: "mem0"
+      MEM0_HISTORY_PATH: "/srv/.data/mem0_history.db"
+      FASTEMBED_CACHE_PATH: "/srv/.data/fastembed"  # the embedding model is downloaded once, then kept
     depends_on:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
@@ -61,7 +64,7 @@ services:
     ports: ["8000:8000"]
     volumes: ["./.data:/srv/.data"]
   worker:
-    build: { context: ., args: { EXTRAS: "chem,ai,ml" } }
+    build: { context: ., args: { EXTRAS: "chem,ai,ml,memory" } }
     command: ["python", "-m", "app.worker", "--queue", "cpu"]
     env_file: .env
     environment:

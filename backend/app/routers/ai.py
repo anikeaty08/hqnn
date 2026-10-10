@@ -9,8 +9,8 @@ from sqlalchemy import select
 from app.agents.discovery import DiscoveryService
 from app.core.deps import Db, User_, require_project
 from app.core.errors import NotFound
-from app.agents.memory import MemoryService
-from app.models.ai import ChatMessage, ChatSession, MemoryFact, ToolCall
+from app.agents.memory import MemoryService, check_scope, memory_store
+from app.models.ai import ChatMessage, ChatSession, ToolCall
 from app.services.reports import ReportService
 
 router = APIRouter(tags=["ai"])
@@ -196,33 +196,35 @@ class MemorySettings(BaseModel):
     enabled: bool
 
 
-def _fact(f, names: dict) -> dict:
-    return {"id": str(f.id), "fact": f.fact, "created_at": f.created_at.isoformat(),
-            "project_id": str(f.project_id) if f.project_id else None, "project_name": names.get(f.project_id)}  # fmt: skip
+def _fact(f: dict, names: dict) -> dict:
+    pid = uuid.UUID(f["project_id"]) if f.get("project_id") else None
+    return {**f, "project_name": names.get(pid)}
+
+
+async def _named(db, user_id: uuid.UUID, rows: list[dict]) -> list[dict]:
+    """Attach project names; a fact from a project the user has left is hidden with the project."""
+    names = await _project_names(db, user_id, {uuid.UUID(f["project_id"]) for f in rows if f.get("project_id")})
+    return [_fact(f, names) for f in rows if not f.get("project_id") or uuid.UUID(f["project_id"]) in names]
 
 
 @router.get("/memory")
 async def list_memory(user: User_, db: Db, project_id: uuid.UUID | None = None) -> list[dict]:
     """What the assistant remembers about this user: facts taken from their own words, nothing else.
     `project_id` narrows to that project's memory."""
-    q = select(MemoryFact).where(MemoryFact.user_id == user.id)
-    if project_id is not None:
-        q = q.where(MemoryFact.project_id == project_id)
-    rows = (await db.execute(q.order_by(MemoryFact.created_at.desc()).limit(200))).scalars().all()
-    names = await _project_names(db, user.id, {f.project_id for f in rows if f.project_id})
-    return [_fact(f, names) for f in rows if f.project_id is None or f.project_id in names]
+    return await _named(db, user.id, await memory_store(db).list(user.id, project_id))
 
 
 @router.post("/memory", status_code=201)
 async def add_memory(body: MemoryIn, user: User_, db: Db) -> dict:
-    f = await MemoryService(db).add(user.id, body.fact, body.project_id)
-    return _fact(f, await _project_names(db, user.id, {f.project_id} if f.project_id else set()))
+    await check_scope(db, user.id, body.project_id)
+    f = await memory_store(db).add(user.id, body.fact, body.project_id)
+    return (await _named(db, user.id, [f]))[0]
 
 
 @router.patch("/memory/{fact_id}")
 async def edit_memory(fact_id: uuid.UUID, body: MemoryPatch, user: User_, db: Db) -> dict:
-    f = await MemoryService(db).edit(user.id, fact_id, body.fact)
-    return _fact(f, await _project_names(db, user.id, {f.project_id} if f.project_id else set()))
+    f = await memory_store(db).edit(user.id, str(fact_id), body.fact)
+    return (await _named(db, user.id, [f]))[0]
 
 
 @router.get("/memory/settings")
@@ -239,15 +241,12 @@ async def set_memory_settings(body: MemorySettings, user: User_, db: Db) -> dict
 
 @router.delete("/memory/{fact_id}", status_code=204)
 async def forget_fact(fact_id: uuid.UUID, user: User_, db: Db) -> None:
-    f = (await db.execute(select(MemoryFact).where(MemoryFact.id == fact_id, MemoryFact.user_id == user.id))).scalar_one_or_none()
-    if f is None:
-        raise NotFound("memory not found")
-    await db.delete(f)
+    await memory_store(db).delete(user.id, str(fact_id))
 
 
 @router.delete("/memory", status_code=204)
 async def forget_everything(user: User_, db: Db) -> None:
-    await MemoryService(db).forget_all(user.id)
+    await memory_store(db).forget_all(user.id)
 
 
 _ = Response
