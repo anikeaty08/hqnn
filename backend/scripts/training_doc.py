@@ -206,7 +206,7 @@ def main() -> None:
 
     w("## The agent (Ask AI and Agentic Discovery)")
     w("")
-    w("Both agents run on the OpenAI Agents SDK with Claude through LiteLLM. They share one tool wiring, the project context (instructions and knowledge), memory, and the usage allowance.")
+    w("Both agents run on the OpenAI Agents SDK with OpenAI models. They share one tool wiring, the project context (instructions and knowledge), memory, and the usage allowance.")
     w("")
     w("### Entry points")
     w("")

@@ -34,7 +34,7 @@ resource "aws_iam_role_policy_attachment" "execution" {
 data "aws_iam_policy_document" "execution_secrets" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.db.arn, aws_secretsmanager_secret.search.arn]
+    resources = [aws_secretsmanager_secret.db.arn, aws_secretsmanager_secret.search.arn, aws_secretsmanager_secret.openai.arn]
   }
   statement {
     actions   = ["kms:Decrypt"]
@@ -46,7 +46,7 @@ resource "aws_iam_role_policy" "execution_secrets" {
   policy = data.aws_iam_policy_document.execution_secrets.json
 }
 
-# The API role: its own S3 prefixes, send to the SQS queues, call Bedrock. Nothing else.
+# The API role: its own S3 prefixes, send to the SQS queues, call Bedrock (Titan embeddings only). Nothing else.
 data "aws_iam_policy_document" "api" {
   statement {
     actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
@@ -57,8 +57,8 @@ data "aws_iam_policy_document" "api" {
     resources = [for q in aws_sqs_queue.q : q.arn]
   }
   statement {
-    actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
-    resources = ["arn:aws:bedrock:${var.region}::foundation-model/*", "arn:aws:bedrock:${var.region}:${data.aws_caller_identity.me.account_id}:inference-profile/*"]
+    actions   = ["bedrock:InvokeModel"]
+    resources = ["arn:aws:bedrock:${var.region}::foundation-model/amazon.titan-embed-text-v2:0"]
   }
   statement {
     actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
@@ -146,7 +146,7 @@ locals {
     { name = "SQS_CPU_QUEUE_URL", value = aws_sqs_queue.q["cpu"].url },
     { name = "SQS_HEAVY_QUEUE_URL", value = aws_sqs_queue.q["heavy"].url },
     { name = "SQS_RETRO_QUEUE_URL", value = aws_sqs_queue.q["retro"].url },
-    { name = "BEDROCK_MODEL_ID", value = var.bedrock_model_id },
+    { name = "OPENAI_MODEL", value = var.openai_model },
     { name = "EMBEDDING_BACKEND", value = "bedrock" },
     { name = "OPENAI_AGENTS_DISABLE_TRACING", value = "1" },
     { name = "CACHE_URL", value = local.cache_url },
@@ -154,6 +154,7 @@ locals {
   db_url_secret = [
     { name = "DB_SECRET", valueFrom = aws_secretsmanager_secret.db.arn },
     { name = "TAVILY_API_KEY", valueFrom = aws_secretsmanager_secret.search.arn },
+    { name = "OPENAI_API_KEY", valueFrom = aws_secretsmanager_secret.openai.arn },
   ]
   db_host = aws_db_instance.main.address
 }
@@ -365,7 +366,7 @@ resource "aws_lb_listener" "https" {
   port              = 443
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
-  certificate_arn   = var.certificate_arn
+  certificate_arn   = local.alb_certificate_arn
   default_action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.api.arn

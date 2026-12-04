@@ -1,7 +1,7 @@
 # Backend
 
 FastAPI + SQLAlchemy 2 + Alembic on Python 3.12, PostgreSQL 16 + pgvector, SQS workers, the OpenAI Agents SDK
-(Claude on Bedrock via LiteLLM), RDKit, PennyLane/PyTorch, Blender (bpy). One shared core, two entrypoints:
+(OpenAI models), RDKit, PennyLane/PyTorch, Blender (bpy). One shared core, two entrypoints:
 
 ```
 uvicorn app.main:app              # the API (HTTP + the /ws realtime hub)
@@ -66,7 +66,7 @@ Verified by tests that ran (≈330 tests): Phase 1 end to end (curation on real 
 registry promotion, hot-reload inference); the job runner (idempotent claim, duplicate delivery, retry → DLQ, cancel,
 crash → checkpoint resume, park/wake); realtime (auth, ownership, replay); uploads → validation → screening; constraints;
 Discovery gates/budget/no-progress; Ask AI guardrails and flow; a **real Blender render** (still, frame batches, ffmpeg video);
-the Agents SDK builds both agents; a **live Claude call** through the SDK/LiteLLM succeeded.
+the Agents SDK builds both agents; the agent model is OpenAI (`OPENAI_MODEL`).
 
 **Not verified in the build environment** (no service available): Alembic against real Postgres/pgvector (the HNSW index
 and `LISTEN/NOTIFY` path), Terraform (`terraform validate` not run), Docker builds, AutoDock Vina docking (the wheel needs a

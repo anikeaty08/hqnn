@@ -15,7 +15,26 @@ variable "domain" {
 
 variable "certificate_arn" {
   type        = string
-  description = "ACM certificate for the ALB (same region)"
+  default     = ""
+  description = "ACM certificate for the ALB (same region). Required unless hosted_zone_id is set, in which case Terraform issues one."
+}
+
+variable "domain_name" {
+  type        = string
+  default     = "supratik24.tech"
+  description = "Apex domain; used only when hosted_zone_id is set"
+}
+
+variable "subdomain" {
+  type        = string
+  default     = "app"
+  description = "Subdomain of domain_name that points at the ALB (app.supratik24.tech); used only when hosted_zone_id is set"
+}
+
+variable "hosted_zone_id" {
+  type        = string
+  default     = ""
+  description = "Route 53 hosted zone ID for domain_name. Leave empty to skip the ACM certificate and DNS record."
 }
 
 variable "api_image" {
@@ -33,9 +52,10 @@ variable "retro_image" {
   description = "ECR image URI:tag for the RDKit-compatible AiZynthFinder worker"
 }
 
-variable "bedrock_model_id" {
-  type    = string
-  default = "bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0"
+variable "openai_model" {
+  type        = string
+  default     = "gpt-4.1"
+  description = "OpenAI model id the agents use (OPENAI_MODEL). The API key lives in Secrets Manager, set out-of-band."
 }
 
 variable "alert_email" {

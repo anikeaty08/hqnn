@@ -24,7 +24,7 @@ A chat panel on every page is generic, disconnected from what the user is doing,
 Agent(
     name="Ask" | "Discovery",
     instructions=INSTRUCTIONS[mode],
-    model=LitellmModel("bedrock/<claude model id>"),
+    model=OPENAI_MODEL,  # OpenAI via the Agents SDK
     model_settings=ModelSettings(temperature=0.2),
     tools=TOOLS[mode],
     input_guardrails=[relevance_and_injection],
@@ -34,7 +34,7 @@ Agent(
 )
 ```
 
-- **Model.** Claude on Amazon Bedrock through the SDK's LiteLLM adapter. Switching to GPT is one line; tools, memory, guardrails and hooks stay the same.
+- **Model.** OpenAI (`OPENAI_MODEL`, key in `OPENAI_API_KEY`, kept in AWS Secrets Manager in production). Tools, memory, guardrails and hooks are model-agnostic.
 - **The loop is the SDK's.** We do not hand-write the call-model → run-tools → repeat loop. `max_turns` caps it; `MaxTurnsExceeded` becomes a polite partial answer, not a crash.
 - **Typed output.** The UI renders citations and the confidence chip from fields, never by parsing prose.
 
@@ -69,7 +69,7 @@ Each tool receives `RunContextWrapper[AppContext]`. The context carries the user
 
 ### Web search
 
-The SDK's built-in hosted `WebSearchTool` only works with OpenAI's Responses API. Because we run Claude on Bedrock, `search_web` is our own function tool wrapping a search API (Tavily or Brave). Results come back as sources with URLs and are cited like literature.
+The SDK's built-in hosted `WebSearchTool` is tied to OpenAI's Responses API. For model-independent, citable results `search_web` is our own function tool wrapping a search API (Tavily or Brave). Results come back as sources with URLs and are cited like literature.
 
 ## Ask AI
 

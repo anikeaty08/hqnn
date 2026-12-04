@@ -22,6 +22,14 @@ resource "aws_secretsmanager_secret" "search" {
   kms_key_id = aws_kms_key.main.arn
 }
 
+# The OpenAI API key. Only the secret container is managed here; set the value out-of-band, e.g.
+#   aws secretsmanager put-secret-value --secret-id hqnn/<env>/openai-api-key --secret-string <key>
+# Nothing secret is in code or Terraform state.
+resource "aws_secretsmanager_secret" "openai" {
+  name       = "hqnn/${var.env}/openai-api-key"
+  kms_key_id = aws_kms_key.main.arn
+}
+
 resource "aws_db_subnet_group" "main" {
   name       = "hqnn"
   subnet_ids = aws_subnet.private[*].id

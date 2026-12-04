@@ -206,7 +206,7 @@ To serve the models elsewhere, copy the two `<version>` folders and their `PRODU
 
 ## The agent (Ask AI and Agentic Discovery)
 
-Both agents run on the OpenAI Agents SDK with Claude through LiteLLM. They share one tool wiring, the project context (instructions and knowledge), memory, and the usage allowance.
+Both agents run on the OpenAI Agents SDK with OpenAI models. They share one tool wiring, the project context (instructions and knowledge), memory, and the usage allowance.
 
 ### Entry points
 
