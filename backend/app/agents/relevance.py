@@ -29,7 +29,8 @@ async def llm_on_topic(text: str) -> bool:
 
         resp = await asyncio.wait_for(
             litellm.acompletion(
-                model=get_settings().bedrock_model_id,
+                model=get_settings().openai_model,
+                api_key=get_settings().openai_api_key or None,
                 messages=[{"role": "system", "content": _PROMPT}, {"role": "user", "content": text[:2000]}],
                 max_tokens=3,
                 temperature=0,
@@ -40,7 +41,7 @@ async def llm_on_topic(text: str) -> bool:
         if u is not None:
             from app.services import usage
 
-            await usage.record(usage.current_user.get(), "relevance", get_settings().bedrock_model_id, getattr(u, "prompt_tokens", 0), getattr(u, "completion_tokens", 0))
+            await usage.record(usage.current_user.get(), "relevance", get_settings().openai_model, getattr(u, "prompt_tokens", 0), getattr(u, "completion_tokens", 0))
         verdict = (resp.choices[0].message.content or "").strip().upper()
         return not verdict.startswith("NO")
     except Exception:  # classifier unavailable: let the main agent decide

@@ -6,7 +6,7 @@ A web platform that predicts drug properties with a hybrid quantum-classical mod
 
 The research question sits at the centre of the product: *does an HQNN hold its own against classical models in early-stage drug screening?* Every prediction can be run with the quantum model, a classical model, or both side by side.
 
-> **Status:** phases 1–6 are implemented and tested locally: the research core, the platform API, jobs and realtime, Ask AI, Generative Studio with docking and renders, and Agentic Discovery, with a Next.js frontend for every section in [`frontend/`](frontend/). Projects are the shared layer for both assistants: instructions, knowledge, chats and memory per project. The full multi-task HQNN ensemble and its classical twin are being trained; until they are promoted, predictions show RDKit-computed values only. **Phase 7 (AWS launch) is not done:** Terraform validates but has not been applied. Phase 1 benchmark results are in [`docs/results/phase1-benchmark.md`](docs/results/phase1-benchmark.md); what is built and how it was verified is tracked in [`docs/build-status.md`](docs/build-status.md). **Datasets, training commands, results and the agent's tools are in [`docs/TRAINING.md`](docs/TRAINING.md).** **To learn the whole platform end to end, read [`docs/STUDY.md`](docs/STUDY.md).**
+> **Status:** phases 1–6 are implemented and tested locally: the research core, the platform API, jobs and realtime, Ask AI, Generative Studio with docking and renders, and Agentic Discovery, with a Next.js frontend for every section in [`frontend/`](frontend/). Projects are the shared layer for both assistants: instructions, knowledge, chats and memory per project. The full multi-task HQNN ensemble and its classical twin are being trained; until they are promoted, predictions show RDKit-computed values only. **Phase 7 (AWS launch) is not done:** Terraform validates but has not been applied. Phase 1 benchmark results are in [`docs/results/phase1-benchmark.md`](docs/results/phase1-benchmark.md); what is built and how it was verified is tracked in [`docs/build-status.md`](docs/build-status.md). **Datasets, training commands, results and the agent's tools are in [`docs/TRAINING.md`](docs/TRAINING.md).**
 
 ---
 
@@ -70,7 +70,7 @@ The AI is two agents that share one wiring, not one chat box on every page.
 | How it runs | A streamed request | A background job that survives a closed tab |
 | What keeps it safe | It cannot write anything | Approval gates, a budget cap per run, playbooks |
 
-Both are built on the **OpenAI Agents SDK**, running **Claude on Amazon Bedrock** through the SDK's LiteLLM adapter. Switching to a GPT model is a one-line change. Capabilities:
+Both are built on the **OpenAI Agents SDK**, using **OpenAI models** with the key supplied via `OPENAI_API_KEY`. Capabilities:
 
 - **Context-aware** — Ask AI receives the subject on screen, so "why is this toxic?" needs no setup.
 - **Real tool calling** — the agents call the same services as the website, so every number comes from our models, not the language model.

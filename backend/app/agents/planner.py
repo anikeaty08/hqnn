@@ -42,7 +42,7 @@ async def llm_planner(goal: str, params: dict, ctx: AppContext):
         if u is not None:
             from app.config import get_settings
 
-            await usage.record(ctx.user_id, "discovery", get_settings().bedrock_model_id, u.input_tokens, u.output_tokens)
+            await usage.record(ctx.user_id, "discovery", get_settings().openai_model, u.input_tokens, u.output_tokens)
         choice = res.final_output
         merged = dict(params)
         for k in MERGE_KEYS:

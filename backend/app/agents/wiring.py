@@ -1,11 +1,11 @@
 """How an agent is put together on the OpenAI Agents SDK (diagram agent-design; ai-agents.md).
 
-    Agent(name, instructions, model=LitellmModel("bedrock/<claude>"), model_settings, tools,
+    Agent(name, instructions, model="<openai model>", model_settings, tools,
           input_guardrails, output_guardrails, output_type, hooks)
 
-Claude on Amazon Bedrock through the SDK's LiteLLM adapter; switching to a GPT model is one setting.
+Models come from the OpenAI API; the key is read from OPENAI_API_KEY (never committed).
 The SDK owns the call-model → run-tools → repeat loop (`max_turns` caps it); we do not hand-write it.
-Tracing never leaves the AWS account: the SDK's upload to OpenAI is disabled.
+Tracing upload to OpenAI is disabled so conversation data is not sent to the trace service.
 
 The SDK is imported lazily so the API/worker start without it when it is not needed."""
 
@@ -54,20 +54,21 @@ class PlannerChoice(BaseModel):
 
 
 def configure_sdk() -> None:
-    """Once per process: no tracing upload to OpenAI (conversation data stays in the AWS account)."""
+    """Once per process: configure the OpenAI client from OPENAI_API_KEY and disable trace upload."""
     global _configured
     if _configured:
         return
-    from agents import set_tracing_disabled
+    from agents import set_default_openai_key, set_tracing_disabled
 
+    key = get_settings().openai_api_key
+    if key:
+        set_default_openai_key(key)
     set_tracing_disabled(True)
     _configured = True
 
 
 def model() -> Any:
-    from agents.extensions.models.litellm_model import LitellmModel
-
-    return LitellmModel(model=get_settings().bedrock_model_id)
+    return get_settings().openai_model
 
 
 def _text_of_input(inp: Any) -> str:

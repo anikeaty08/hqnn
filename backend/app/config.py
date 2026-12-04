@@ -34,7 +34,8 @@ class Settings(BaseSettings):
     presign_expiry_seconds: int = 15 * 60
     max_upload_bytes: int = 50 * 1024 * 1024
 
-    bedrock_model_id: str = "bedrock/anthropic.claude-sonnet-4-5-20250929-v1:0"
+    openai_api_key: str = ""  # OPENAI_API_KEY; set in the environment or Secrets Manager, never committed
+    openai_model: str = "gpt-4.1"
     bedrock_embed_model_id: str = "amazon.titan-embed-text-v2:0"
     embedding_dim: int = 1024
     embedding_backend: Literal["bedrock", "hash"] = "hash"  # "hash" = deterministic offline embedder for dev/tests
@@ -46,7 +47,7 @@ class Settings(BaseSettings):
 
     # long-term memory backend: "native" (built-in extractor) or "mem0" (the mem0 library on our Postgres)
     memory_backend: Literal["native", "mem0"] = "native"
-    mem0_llm_model: str = ""  # LiteLLM model id for mem0's fact extraction; empty = BEDROCK_MODEL_ID
+    mem0_llm_model: str = ""  # LiteLLM model id for mem0's fact extraction; empty = OPENAI_MODEL
     mem0_embedder: Literal["fastembed", "aws_bedrock"] = "fastembed"  # local CPU model, or Titan in AWS
     mem0_embed_model: str = "BAAI/bge-small-en-v1.5"
     mem0_embed_dims: int = 384

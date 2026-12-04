@@ -251,7 +251,7 @@ class AskService:
         mid = await self._store(sid, "assistant", answer.text, citations, answer.confidence, parent=user_msg, tokens=usage,
                                 steps=steps, thought_ms=thought_ms)  # fmt: skip
         await self._trace(sid, mid, ctx.tool_log)
-        await usage_service.record(user_id, "ask", self.s.bedrock_model_id, usage[0], usage[1], session_id=sid)
+        await usage_service.record(user_id, "ask", self.s.openai_model, usage[0], usage[1], session_id=sid)
         async with session_scope() as db:
             if remembering:  # facts come from the user's own words only, and stay in this chat's project
                 await self._learn(db, user_id, text, sid, project_id)
