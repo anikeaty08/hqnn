@@ -10,7 +10,7 @@ import { scrollTo } from '../lib/motion';
 
 if (typeof window !== 'undefined') gsap.registerPlugin(ScrollTrigger);
 
-const REPO = 'https://github.com/anikeaty08/hqnn';
+const REPO = 'https://github.com/supratik24/hqnn';
 const ext = { target: '_blank', rel: 'noopener noreferrer' };
 
 const PLATFORM = [
