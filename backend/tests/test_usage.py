@@ -69,35 +69,6 @@ async def test_daily_cap_and_monthly_allowance_refuse_new_calls(users, monkeypat
         await usage.check_allowance(u)
 
 
-async def test_discovery_planning_counts_against_the_same_allowance(users, monkeypatch):
-    import sys
-    import types
-
-    from app.agents.context import AppContext
-    from app.agents.planner import llm_planner
-
-    class Choice:
-        playbook, rationale = "explain", "ok"
-        seed_smiles = pdb_id = property = query = top_k = None
-
-    class Runner:
-        @staticmethod
-        async def run(agent, text, context, max_turns):
-            u = types.SimpleNamespace(input_tokens=1200, output_tokens=80)
-            return types.SimpleNamespace(final_output=Choice(), context_wrapper=types.SimpleNamespace(usage=u))
-
-    monkeypatch.setitem(sys.modules, "agents", types.SimpleNamespace(Runner=Runner))
-    monkeypatch.setattr("app.agents.wiring.build_planner_agent", lambda: None)
-    monkeypatch.setattr("app.agents.planner.compose", lambda *a, **k: None)
-    await llm_planner("explain BACE-1", {}, AppContext(users["alice"], None, mode="discovery"))
-    async with session_scope() as db:
-        rows = (await db.execute(select(TokenUsage.source, TokenUsage.tokens_in, TokenUsage.tokens_out))).all()
-    assert rows == [("discovery", 1200, 80)]
-    await add(users["alice"], 600_000)
-    with pytest.raises(QuotaExceeded):
-        await llm_planner("explain BACE-1", {}, AppContext(users["alice"], None, mode="discovery"))
-
-
 async def test_usage_endpoint(client, users):
     await add(users["alice"], 50_000)
     r = await client.get("/usage", headers=auth("alice"))
@@ -108,10 +79,10 @@ async def test_usage_endpoint(client, users):
 _ = uuid
 
 
-def test_both_agents_ask_the_model_provider_for_token_counts():
+def test_the_agent_asks_the_model_provider_for_token_counts():
     """Without include_usage a streamed call reports zero tokens, so the meter and the allowance read ~0."""
     pytest.importorskip("agents")
-    from app.agents.wiring import build_ask_agent, build_planner_agent
+    from app.agents.wiring import build_ask_agent
 
-    for agent in (build_ask_agent(lambda *a: None), build_planner_agent()):
-        assert agent.model_settings.include_usage is True, agent.name
+    agent = build_ask_agent(lambda *a: None)
+    assert agent.model_settings.include_usage is True, agent.name

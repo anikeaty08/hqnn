@@ -150,32 +150,4 @@ async def test_memory_can_be_added_edited_and_switched_off(client, users):
     assert len((await client.get("/memory", headers=A)).json()) == before  # off: nothing learned
 
 
-async def test_discovery_planner_gets_the_project_context(client, users, monkeypatch):
-    pid = await mkproject(client)
-    await client.patch(f"/projects/{pid}", json={"ai_instructions": "Prefer docking against PDB 4IVT."}, headers=A)
-    seen = {}
-
-    class Choice:
-        playbook, rationale = "explain", "ok"
-        seed_smiles = pdb_id = property = query = top_k = None
-
-    class FakeRunnerCls:
-        @staticmethod
-        async def run(agent, text, context, max_turns):
-            seen["ins"] = context.extra_instructions
-            return type("R", (), {"final_output": Choice()})()
-
-    import sys
-    import types
-
-    monkeypatch.setitem(sys.modules, "agents", types.SimpleNamespace(Runner=FakeRunnerCls))  # the SDK is not needed here
-    monkeypatch.setattr("app.agents.wiring.build_planner_agent", lambda: None)
-    monkeypatch.setattr("app.agents.planner.compose", lambda *a, **k: None)
-    from app.agents.context import AppContext
-    from app.agents.planner import llm_planner
-
-    await llm_planner("explain BACE-1 binding", {}, AppContext(users["alice"], uuid.UUID(pid), mode="discovery"))
-    assert "Prefer docking against PDB 4IVT." in seen["ins"]
-
-
 _ = json

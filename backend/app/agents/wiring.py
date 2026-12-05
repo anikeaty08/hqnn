@@ -42,17 +42,6 @@ class AskAnswer(BaseModel):
     confidence: Literal["high", "medium", "low"] = "medium"
 
 
-class PlannerChoice(BaseModel):
-    playbook: Literal["screen", "optimise", "dock", "explain", "report"]
-    rationale: str
-    seed_smiles: str | None = None
-    pdb_id: str | None = None
-    property: str | None = None
-    query: str | None = None
-    top_k: int | None = Field(default=None, ge=1, le=100)
-    missing: list[str] = Field(default_factory=list, description="Required parameters the context does not provide")
-
-
 def configure_sdk() -> None:
     """Once per process: configure the OpenAI client from OPENAI_API_KEY and disable trace upload."""
     global _configured
@@ -153,25 +142,3 @@ def build_ask_agent(emit, force_tool: bool = False, agent_mode: str | None = Non
         name="Agent" if agent_mode else "Ask", instructions=dynamic_instructions, tools=tools, model=model(), model_settings=ModelSettings(temperature=0.2, include_usage=True, tool_choice="required" if force_tool else None),
         input_guardrails=ins, output_guardrails=outs, output_type=AskAnswer, hooks=build_hooks(emit),
     )  # fmt: skip
-
-
-# Research the planner may do before choosing a playbook: literature, the target, what is known to bind it,
-# and the project's own state. All read-only; the plan it returns still waits for the user's approval.
-PLANNER_TOOLS = ("search_literature", "pubmed_search", "lookup_pubchem", "uniprot_target", "chembl_bioactivity", "pdb_structures",
-                 "get_project_overview", "search_project_knowledge")
-
-
-def build_planner_agent() -> Any:
-    """Discovery's planning agent: read-only research tools, typed output. It cannot start anything;
-    the platform composes the plan from the chosen playbook and the user approves it."""
-    configure_sdk()
-    from agents import Agent, ModelSettings, RunContextWrapper
-
-    ins, _ = build_guardrails()
-    tools = [t for t in build_tools() if t.name in PLANNER_TOOLS]
-
-    def dynamic_instructions(ctx: RunContextWrapper[AppContext], agent) -> str:
-        return instructions.DISCOVERY_PLANNER + ctx.context.extra_instructions  # the project's instructions and knowledge
-
-    return Agent[AppContext](name="Discovery planner", instructions=dynamic_instructions, model=model(), model_settings=ModelSettings(temperature=0.2, include_usage=True),
-                             tools=tools, input_guardrails=ins, output_type=PlannerChoice)  # fmt: skip

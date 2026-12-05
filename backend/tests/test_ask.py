@@ -480,10 +480,6 @@ def test_sdk_agents_are_built_with_exactly_the_read_only_toolset():
     assert sorted(t.name for t in a.tools) == sorted(ask_tool_names()) and a.output_type is AskAnswer
     assert a.input_guardrails and a.output_guardrails and a.model_settings.temperature == 0.2
     assert "write" not in " ".join(t.name for t in a.tools) and not {"start_generation", "run_docking", "save_to_project"} & {t.name for t in a.tools}
-    planner = wiring.build_planner_agent()
-    names = {t.name for t in planner.tools}
-    assert names and names <= set(wiring.PLANNER_TOOLS)  # read-only research tools only
-    assert not {"start_generation", "run_docking", "save_to_project"} & names
 
 
 _ = ChatSession

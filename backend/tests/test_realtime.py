@@ -246,12 +246,12 @@ def test_api_keys_can_authenticate_a_socket(ws_app):
         assert ws.receive_json() == {"type": "auth.ok"}
 
 
-def test_ask_ai_and_discovery_handlers_are_registered_on_the_socket():
+def test_chat_handlers_are_registered_on_the_socket():
     from app.agents import ws_handlers  # noqa: F401
     from app.routers.ws import HANDLERS
 
-    assert {"chat.send", "chat.edit", "chat.delete", "agent.start", "agent.approve_plan", "agent.approve_step", "agent.pause", "agent.resume", "agent.stop", "agent.skip_step",
-            "action.confirm", "action.reject"} <= set(HANDLERS)  # fmt: skip
+    assert {"chat.send", "chat.edit", "chat.delete", "action.confirm", "action.reject"} <= set(HANDLERS)
+    assert not {h for h in HANDLERS if h.startswith("agent.")}  # the run-based Discovery sockets are gone
 
 
 _ = json

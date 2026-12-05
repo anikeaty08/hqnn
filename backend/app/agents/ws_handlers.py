@@ -9,7 +9,6 @@ import logging
 from sqlalchemy import select
 
 from app.agents.ask import AskService
-from app.agents.discovery import DiscoveryService
 from app.core.db import session_scope
 from app.core.errors import AppError
 from app.models.ai import AgentRun, ToolCall
@@ -61,79 +60,6 @@ async def chat_edit(conn: Connection, f: p.ChatEdit) -> None:
 async def chat_delete(conn: Connection, f: p.ChatDelete) -> None:
     try:
         await ask_service().delete(conn.user_id, f.message_id)
-    except AppError as exc:
-        _err(conn, exc)
-
-
-@handler("agent.start")
-async def agent_start(conn: Connection, f: p.AgentStart) -> None:
-    from app.agents.context import AppContext
-    from app.agents.planner import llm_planner
-
-    try:
-        async with session_scope() as db:
-            async def planner(goal: str, params: dict):
-                try:
-                    return await llm_planner(goal, params, AppContext(conn.user_id, f.project_id, mode="discovery"))
-                except AppError:
-                    raise
-                except Exception:  # planner model unreachable: fall back to the keyword heuristic
-                    log.warning("planner model unavailable; using the heuristic", exc_info=True)
-                    from app.agents.playbooks import heuristic_playbook
-
-                    return heuristic_playbook(goal, params), params, "chosen by keyword (the planner model was unavailable)"
-
-            await DiscoveryService(db).propose(conn.user_id, f.project_id, f.goal, f.budget_cents, constraint_set_id=f.constraint_set_id, planner=planner)
-    except AppError as exc:
-        _err(conn, exc)
-
-
-@handler("agent.approve_plan")
-async def approve_plan(conn: Connection, f: p.AgentApprovePlan) -> None:
-    try:
-        async with session_scope() as db:
-            await DiscoveryService(db).approve_plan(conn.user_id, f.run_id, f.drop_steps, f.budget_cents)
-    except AppError as exc:
-        _err(conn, exc)
-
-
-@handler("agent.approve_step")
-async def approve_step(conn: Connection, f: p.AgentApproveStep) -> None:
-    try:
-        async with session_scope() as db:
-            await DiscoveryService(db).approve_step(conn.user_id, f.step_id)
-    except AppError as exc:
-        _err(conn, exc)
-
-
-@handler("agent.pause")
-async def pause(conn: Connection, f: p.AgentControl) -> None:
-    await _control(conn, f.run_id, "pause")
-
-
-@handler("agent.resume")
-async def resume(conn: Connection, f: p.AgentControl) -> None:
-    await _control(conn, f.run_id, "resume")
-
-
-@handler("agent.stop")
-async def stop(conn: Connection, f: p.AgentControl) -> None:
-    await _control(conn, f.run_id, "stop")
-
-
-async def _control(conn: Connection, run_id, action: str) -> None:
-    try:
-        async with session_scope() as db:
-            await DiscoveryService(db).control(conn.user_id, run_id, action)
-    except AppError as exc:
-        _err(conn, exc)
-
-
-@handler("agent.skip_step")
-async def skip_step(conn: Connection, f: p.AgentSkip) -> None:
-    try:
-        async with session_scope() as db:
-            await DiscoveryService(db).skip_current(conn.user_id, f.run_id)
     except AppError as exc:
         _err(conn, exc)
 

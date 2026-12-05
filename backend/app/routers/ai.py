@@ -6,7 +6,6 @@ from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app.agents.discovery import DiscoveryService
 from app.core.deps import Db, User_, require_project
 from app.core.errors import NotFound
 from app.agents.memory import MemoryService, check_scope, memory_store
@@ -14,61 +13,6 @@ from app.models.ai import ChatMessage, ChatSession, ToolCall
 from app.services.reports import ReportService
 
 router = APIRouter(tags=["ai"])
-
-
-class ProposeIn(BaseModel):
-    project_id: uuid.UUID
-    goal: str = Field(min_length=3, max_length=4000)
-    budget_cents: int = Field(ge=0, le=1_000_000)
-    playbook: str | None = Field(default=None, pattern="^(screen|optimise|dock|explain|report)$")
-    params: dict = Field(default_factory=dict)
-    constraint_set_id: uuid.UUID | None = None
-
-
-class ApprovePlanIn(BaseModel):
-    drop_steps: list[int] = Field(default_factory=list)
-    budget_cents: int | None = Field(default=None, ge=0, le=1_000_000)
-
-
-class BudgetIn(BaseModel):
-    budget_cents: int = Field(ge=1, le=1_000_000)
-
-
-@router.post("/agent/runs", status_code=201)
-async def propose(body: ProposeIn, user: User_, db: Db) -> dict:
-    """Goal → plan. The planner returns a plan; it does not act. Approve it to run."""
-    run, plan = await DiscoveryService(db).propose(user.id, body.project_id, body.goal, body.budget_cents, body.params, body.playbook, body.constraint_set_id)
-    return {"run_id": str(run.id), **plan.as_dict()}
-
-
-@router.get("/agent/runs/{run_id}")
-async def run_state(run_id: uuid.UUID, user: User_, db: Db) -> dict:
-    return await DiscoveryService(db).state(user.id, run_id)
-
-
-@router.post("/agent/runs/{run_id}/approve", status_code=202)
-async def approve_plan(run_id: uuid.UUID, body: ApprovePlanIn, user: User_, db: Db) -> dict:
-    run = await DiscoveryService(db).approve_plan(user.id, run_id, body.drop_steps, body.budget_cents)
-    return {"run_id": str(run.id), "status": run.status, "job_id": str(run.job_id)}
-
-
-@router.post("/agent/steps/{step_id}/approve", status_code=202)
-async def approve_step(step_id: uuid.UUID, user: User_, db: Db) -> dict:
-    """An approval gate: records who and when."""
-    s = await DiscoveryService(db).approve_step(user.id, step_id)
-    return {"step_id": str(s.id), "approved_by": str(s.approved_by)}
-
-
-@router.post("/agent/runs/{run_id}/budget", status_code=202)
-async def raise_budget(run_id: uuid.UUID, body: BudgetIn, user: User_, db: Db) -> dict:
-    run = await DiscoveryService(db).raise_budget(user.id, run_id, body.budget_cents)
-    return {"run_id": str(run.id), "status": run.status, "budget_cents": run.budget_cents}
-
-
-@router.post("/agent/runs/{run_id}/{action}", status_code=202)
-async def control(run_id: uuid.UUID, action: str, user: User_, db: Db) -> dict:
-    run = await DiscoveryService(db).control(user.id, run_id, action)
-    return {"run_id": str(run.id), "status": run.status}
 
 
 class SessionPatch(BaseModel):
@@ -174,14 +118,6 @@ async def message_trace(message_id: uuid.UUID, user: User_, db: Db) -> dict:
 async def get_report(report_id: uuid.UUID, user: User_, db: Db) -> dict:
     rep, url = await ReportService(db).get(user.id, report_id)
     return {"id": str(rep.id), "title": rep.title, "content": rep.content, "pdf_url": url}
-
-
-@router.get("/playbooks")
-async def playbooks(user: User_) -> dict:
-    """Playbooks are also exposed for manual launch (research-workspace.md "Workflow templates")."""
-    from app.agents.playbooks import DESCRIPTIONS
-
-    return DESCRIPTIONS
 
 
 class MemoryIn(BaseModel):

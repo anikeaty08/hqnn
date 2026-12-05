@@ -62,43 +62,13 @@ class ActionReject(BaseModel):
     tool_call_id: uuid.UUID
 
 
-class AgentStart(BaseModel):
-    type: Literal["agent.start"]
-    project_id: uuid.UUID
-    goal: str = Field(min_length=3, max_length=4000)
-    budget_cents: int = Field(ge=0, le=1_000_000)
-    constraint_set_id: uuid.UUID | None = None
-
-
-class AgentApproveStep(BaseModel):
-    type: Literal["agent.approve_step"]
-    step_id: uuid.UUID
-
-
-class AgentApprovePlan(BaseModel):
-    type: Literal["agent.approve_plan"]
-    run_id: uuid.UUID
-    drop_steps: list[int] = Field(default_factory=list)
-    budget_cents: int | None = Field(default=None, ge=0, le=1_000_000)
-
-
-class AgentControl(BaseModel):
-    type: Literal["agent.pause", "agent.stop", "agent.resume"]
-    run_id: uuid.UUID
-
-
-class AgentSkip(BaseModel):
-    type: Literal["agent.skip_step"]
-    run_id: uuid.UUID
-
-
 class Pong(BaseModel):
     type: Literal["pong"]
 
 
 Inbound = Annotated[
     Auth | Resume | JobSubscribe | JobCancel | ChatSend | ChatEdit | ChatDelete | ActionConfirm | ActionReject
-    | AgentStart | AgentApproveStep | AgentApprovePlan | AgentControl | AgentSkip | Pong,
+    | Pong,
     Field(discriminator="type"),
 ]
 _adapter: TypeAdapter = TypeAdapter(Inbound)
