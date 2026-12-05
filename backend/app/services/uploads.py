@@ -129,3 +129,10 @@ class UploadService:
             await self.storage.delete(up.s3_key)
             up.s3_key = ""
         return len(rows)
+
+
+async def mark_validation_failed(db, job_id: uuid.UUID) -> None:
+    """A validation job that failed or was cancelled must not leave its upload 'validating' forever."""
+    from sqlalchemy import update
+
+    await db.execute(update(Upload).where(Upload.validation_job_id == job_id, Upload.status == "validating").values(status="failed"))

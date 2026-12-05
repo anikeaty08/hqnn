@@ -5,6 +5,7 @@ with different thresholds without re-running predictions (`reapply`)."""
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 
@@ -49,7 +50,7 @@ class ScreeningService:
         rows = [await mols.get_or_create(s, n) for s, n in zip(smiles, names, strict=True)]
         eng = self.engine or get_engine("hqnn")
         try:
-            preds = eng.predict([r.canonical_smiles for r in rows])
+            preds = await asyncio.to_thread(eng.predict, [r.canonical_smiles for r in rows])  # off the event loop
         except NoProductionModel:
             preds = [None] * len(rows)
         ps = PredictionService(self.db, engine=self.engine)

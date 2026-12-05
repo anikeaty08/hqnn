@@ -34,6 +34,11 @@ async def run(ctx: JobContext) -> dict:
             fut.result(timeout=30)
 
     def should_cancel() -> bool:
+        if not cancelled["v"]:  # called from the validation thread, every few hundred rows
+            try:
+                cancelled["v"] = asyncio.run_coroutine_threadsafe(ctx.cancelled(), loop).result(timeout=30)
+            except Exception:  # noqa: BLE001 - a failed poll must not abort validation
+                pass
         return cancelled["v"]
 
     report = await asyncio.to_thread(
@@ -53,7 +58,7 @@ async def run(ctx: JobContext) -> dict:
 def _row_json(r) -> str:
     import json
 
-    return json.dumps({"row_no": r.row_no, "smiles": r.smiles, "inchikey": r.inchikey, "name": r.name})
+    return json.dumps({"row_no": r.row_no, "smiles": r.smiles, "inchikey": r.inchikey, "name": r.name, "warnings": r.warnings})
 
 
 _ = JobCancelled

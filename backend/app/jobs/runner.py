@@ -24,7 +24,7 @@ from app.clients.queue import Message, Queue
 from app.clients.storage import Storage, get_storage
 from app.config import get_settings
 from app.core.db import session_scope
-from app.models.base import utcnow
+from app.models.base import as_utc, utcnow
 from app.models.jobs import Job
 from app.models.support import Notification
 from app.realtime.events import emit
@@ -114,6 +114,12 @@ class JobRunner:
         """Exactly one worker wins: queued → running, or a *stale* running row (crashed worker)."""
         now = utcnow()
         async with session_scope() as db:
+            row = (await db.execute(select(Job.status, Job.attempts, Job.heartbeat_at).where(Job.id == job_id))).one_or_none()
+        if row is not None and row.status == "running" and row.attempts >= self.settings.max_attempts and (row.heartbeat_at is None or as_utc(row.heartbeat_at) < now - STALE_AFTER):
+            # Poison job: its worker keeps dying. Stop reclaiming it once the attempt budget is spent.
+            await self._finish(job_id, "failed", error=f"worker died {row.attempts} times while running this job; giving up")
+            return None
+        async with session_scope() as db:
             res = await db.execute(
                 update(Job).where(Job.id == job_id, (Job.status == "queued") | ((Job.status == "running") & ((Job.heartbeat_at.is_(None)) | (Job.heartbeat_at < now - STALE_AFTER))))
                 .values(status="running", attempts=Job.attempts + 1, started_at=now, heartbeat_at=now)
@@ -194,6 +200,7 @@ class JobRunner:
             async with session_scope() as db:
                 await db.execute(update(Job).where(Job.id == job.id, Job.status == "running").values(status="parked", attempts=0))
             await self._ack(msg)
+            await self._recheck_parked(job.id)
             return "parked"
         except JobCancelled:
             await self._finish(job.id, "cancelled")  # keeps whatever the handler already produced
@@ -231,7 +238,20 @@ class JobRunner:
                 status = "cancelled"  # a cancel that raced the final write wins
             if job.status in ("succeeded", "cancelled") and status == "failed":
                 return  # a late failure never overwrites a terminal state
+            if job.status not in ("running", "cancelled"):
+                return  # already terminal, or retried/re-queued meanwhile: a stale worker must not touch it
+            if job.status == "cancelled":
+                # JobService.cancel already audited and emitted job.done; finishing is idempotent and quiet.
+                job.finished_at = job.finished_at or utcnow()
+                if result is not None:
+                    job.result = result
+                await self._wake_parent_step(db, job, "cancelled")
+                return
             job.status, job.finished_at, job.error = status, utcnow(), error
+            if status == "failed" and job.kind == "validation":
+                from app.services.uploads import mark_validation_failed
+
+                await mark_validation_failed(db, job.id)
             if status == "succeeded":
                 job.progress_pct, job.result = 100.0, result
             elif result is not None:
@@ -249,21 +269,41 @@ class JobRunner:
             await send_email(*alert)
 
     async def _wake_parent_step(self, db, job: Job, status: str) -> None:
-        """A Discovery step waiting on this job moves on; the run itself held no worker meanwhile."""
+        await wake_parent_step(db, job, status)
+
+    async def _recheck_parked(self, job_id: uuid.UUID) -> None:
+        """Close the lost-wakeup window: the awaited child may have finished after the engine committed
+        `waiting_job` but before this run flipped running → parked, when `requeue_parked` matched no row."""
         from app.models.ai import AgentRun, AgentStep
 
-        step = (await db.execute(select(AgentStep).where(AgentStep.child_job_id == job.id, AgentStep.status == "waiting_job"))).scalar_one_or_none()
-        if step is None:
-            return
-        step.status = "done" if status == "succeeded" else "failed"
-        step.actual_cents = max(step.actual_cents, job.actual_cents or step.est_cents)
-        step.result_ref = {"job_id": str(job.id), "status": status, "result": job.result or {}, "error": job.error}
-        step.summary = step.summary or f"{job.kind} {status}"
-        run = (await db.execute(select(AgentRun).where(AgentRun.id == step.agent_run_id))).scalar_one()
-        run.spent_cents += step.actual_cents - step.est_cents if step.actual_cents > step.est_cents else 0
-        await emit(db, run.user_id, "agent.step", {"run_id": str(run.id), "n": step.step_no, "status": step.status, "summary": step.summary}, run.job_id)
-        if run.job_id:
-            await requeue_parked(db, run.job_id)
+        try:
+            async with session_scope() as db:
+                rows = (await db.execute(
+                    select(AgentStep, Job).join(AgentRun, AgentRun.id == AgentStep.agent_run_id).join(Job, Job.id == AgentStep.child_job_id)
+                    .where(AgentRun.job_id == job_id, AgentStep.status == "waiting_job", Job.status.in_(("succeeded", "failed", "cancelled")))
+                )).all()  # fmt: skip
+                for _step, child in rows:
+                    await wake_parent_step(db, child, child.status)
+        except Exception:
+            log.exception("parked-run recheck failed for job %s", job_id)
+
+
+async def wake_parent_step(db, job: Job, status: str) -> None:
+    """A Discovery step waiting on this job moves on; the run itself held no worker meanwhile."""
+    from app.models.ai import AgentRun, AgentStep
+
+    step = (await db.execute(select(AgentStep).where(AgentStep.child_job_id == job.id, AgentStep.status == "waiting_job"))).scalar_one_or_none()
+    if step is None:
+        return
+    step.status = "done" if status == "succeeded" else "failed"
+    step.actual_cents = max(step.actual_cents, job.actual_cents or step.est_cents)
+    step.result_ref = {"job_id": str(job.id), "status": status, "result": job.result or {}, "error": job.error}
+    step.summary = step.summary or f"{job.kind} {status}"
+    run = (await db.execute(select(AgentRun).where(AgentRun.id == step.agent_run_id))).scalar_one()
+    run.spent_cents += step.actual_cents - step.est_cents if step.actual_cents > step.est_cents else 0
+    await emit(db, run.user_id, "agent.step", {"run_id": str(run.id), "n": step.step_no, "status": step.status, "summary": step.summary}, run.job_id)
+    if run.job_id:
+        await requeue_parked(db, run.job_id)
 
 
     async def run_forever(self, stop: asyncio.Event) -> None:
@@ -344,13 +384,33 @@ _ = Any
 
 async def requeue_parked(db, job_id: uuid.UUID) -> None:
     """Wake a parked long-lived job: parked → queued, then send its message again."""
+    from sqlalchemy import event
+
     from app.clients.queue import get_queue
 
-    res = await db.execute(update(Job).where(Job.id == job_id, Job.status.in_(("parked", "awaiting_approval"))).values(status="queued"))
-    if res.rowcount:
-        from sqlalchemy import event
+    queue_name = (await db.execute(select(Job.queue).where(Job.id == job_id))).scalar_one_or_none()
+    if queue_name is None:
+        return
+    res = await db.execute(
+        update(Job).where(Job.id == job_id, Job.status.in_(("parked", "awaiting_approval")))
+        .values(status="queued", dispatched_at=None, started_at=None, heartbeat_at=None)
+    )  # fmt: skip
+    if not res.rowcount:
+        return
 
-        def _send(_s) -> None:
-            asyncio.get_running_loop().create_task(get_queue().send("cpu", {"job_id": str(job_id), "kind": "agent_run"}))
+    def _send(_s) -> None:
+        async def send_and_mark() -> None:
+            try:
+                await get_queue().send(queue_name, {"job_id": str(job_id), "kind": "agent_run"})
+            except Exception:
+                log.exception("could not wake parked job %s on %s; the unsent-job reaper will retry", job_id, queue_name)
+                return
+            try:
+                async with session_scope() as s2:
+                    await s2.execute(update(Job).where(Job.id == job_id, Job.status == "queued", Job.dispatched_at.is_(None)).values(dispatched_at=utcnow()))
+            except Exception:
+                log.exception("woke job %s but dispatch marking failed", job_id)
 
-        event.listen(db.sync_session, "after_commit", _send, once=True)
+        asyncio.get_running_loop().create_task(send_and_mark())
+
+    event.listen(db.sync_session, "after_commit", _send, once=True)

@@ -18,7 +18,7 @@ from app.clients.queue import get_queue
 from app.config import get_settings
 from app.core.db import session_scope
 from app.core.errors import Conflict, Invalid, NotFound, QuotaExceeded
-from app.models.base import utcnow
+from app.models.base import as_utc, utcnow
 from app.models.jobs import HEAVY_KINDS, JOB_KINDS, Job
 from app.realtime.events import emit
 from app.services import audit
@@ -138,8 +138,12 @@ class JobService:
                 raise QuotaExceeded("daily limit for GPU work reached; try again tomorrow")
         if payload.get("backend") == "real_hardware":
             shots = int(payload.get("shots", 0))
-            if shots > s.daily_quantum_shots_cap:
-                raise QuotaExceeded(f"{shots} shots exceeds the daily quantum hardware limit of {s.daily_quantum_shots_cap}")
+            day = utcnow() - timedelta(days=1)
+            recent = (await self.db.execute(
+                select(Job.payload).where(Job.owner_id == user_id, Job.created_at >= day, Job.status != "cancelled"))).scalars().all()  # fmt: skip
+            used = sum(int(p.get("shots", 0) or 0) for p in recent if isinstance(p, dict) and p.get("backend") == "real_hardware")
+            if used + shots > s.daily_quantum_shots_cap:
+                raise QuotaExceeded(f"{shots} shots plus {used} already used in the last 24h exceeds the daily quantum hardware limit of {s.daily_quantum_shots_cap}")
 
     async def get(self, user_id: uuid.UUID, job_id: uuid.UUID) -> Job:
         job = (await self.db.execute(select(Job).where(Job.id == job_id))).scalar_one_or_none()
@@ -173,6 +177,10 @@ class JobService:
         if job.status in TERMINAL:
             return job
         job.status, job.finished_at = "cancelled", utcnow()
+        if job.kind == "validation":
+            from app.services.uploads import mark_validation_failed
+
+            await mark_validation_failed(self.db, job.id)
         await audit.record(self.db, user_id, "job", job.id, "cancel")
         await emit(self.db, user_id, "job.done", {"job_id": str(job.id), "status": "cancelled"}, job.id)
         if job.kind == "agent_run":
@@ -192,6 +200,8 @@ class JobService:
             raise NotFound("job not found")
         if job.status not in ("failed", "cancelled"):
             raise Conflict("only failed or cancelled jobs can be retried")
+        if job.status == "cancelled" and job.heartbeat_at is not None and as_utc(job.heartbeat_at) > utcnow() - timedelta(seconds=90):
+            raise Conflict("the job is still stopping on its worker; retry in a moment")  # cancelled but not yet wound down
         job.status, job.attempts, job.error, job.finished_at, job.progress_pct = "queued", 0, None, None, 0.0
         job.started_at, job.heartbeat_at, job.dispatched_at = None, None, None
         await audit.record(self.db, user_id, "job", job.id, "retry")
@@ -208,6 +218,7 @@ class JobService:
         selected, so long queue wait times do not generate duplicate jobs. Row locks coordinate
         multiple API replicas and queue workers."""
         cutoff = utcnow() - older_than
+        s_max = get_settings().max_attempts
         never_dispatched = and_(Job.status == "queued", Job.created_at < cutoff, Job.dispatched_at.is_(None))
         crashed_worker = and_(
             Job.status == "running",
@@ -217,7 +228,20 @@ class JobService:
         query = select(Job).where(or_(never_dispatched, crashed_worker)).with_for_update(skip_locked=True)
         if queue_name is not None:
             query = query.where(Job.queue == queue_name)
-        stale = (await self.db.execute(query)).scalars().all()
+        stale = list((await self.db.execute(query)).scalars().all())
+        poison = [j for j in stale if j.status == "running" and j.attempts >= s_max]
+        for j in poison:  # its worker keeps dying: fail it instead of re-sending forever
+            j.status, j.finished_at, j.error = "failed", utcnow(), f"worker died {j.attempts} times while running this job; giving up"
+            if j.kind == "validation":
+                from app.services.uploads import mark_validation_failed
+
+                await mark_validation_failed(self.db, j.id)
+            await audit.record(self.db, None, "job", j.id, "finish:failed", actor_kind="system")
+            await emit(self.db, j.owner_id, "job.done", {"job_id": str(j.id), "status": "failed", "error": j.error}, j.id)
+            from app.jobs.runner import wake_parent_step
+
+            await wake_parent_step(self.db, j, "failed")
+        stale = [j for j in stale if j not in poison]
         for j in stale:
             await get_queue().send(j.queue, {"job_id": str(j.id), "kind": j.kind})
             j.dispatched_at = utcnow()
