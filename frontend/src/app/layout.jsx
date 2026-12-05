@@ -1,4 +1,5 @@
 import './globals.css';
+import MotionPrefs from '../components/MotionPrefs';
 
 export const metadata = {
   title: 'EntangleBio — Molecular Discovery, Connected',
@@ -22,6 +23,7 @@ export default function RootLayout({ children }) {
         />
       </head>
       <body className="bg-paper text-ink font-sans antialiased selection:bg-ink selection:text-paper">
+        <MotionPrefs />
         {children}
       </body>
     </html>

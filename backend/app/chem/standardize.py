@@ -33,7 +33,10 @@ def standardise_with_stats(smiles: str, canonical_tautomer: bool = True) -> Stan
         mol = rdMolStandardize.LargestFragmentChooser(preferOrganic=True).choose(mol)
         mol = rdMolStandardize.Uncharger().uncharge(mol)
         if canonical_tautomer:
-            mol = rdMolStandardize.TautomerEnumerator().Canonicalize(mol)
+            te = rdMolStandardize.TautomerEnumerator()
+            te.SetRemoveSp3Stereo(False)  # the default drops chirality next to a movable proton: a different drug
+            te.SetRemoveBondStereo(False)
+            mol = te.Canonicalize(mol)
         Chem.SanitizeMol(mol)
     except Exception as exc:  # noqa: BLE001
         return Standardised(error="standardisation_failed", message=f"could not standardise: {exc}")

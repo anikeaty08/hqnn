@@ -108,3 +108,9 @@
     padding-bottom: 0;
   }
 }
+
+/* Reduce motion: no smooth-scroll glide, no looping effects */
+.reduce-motion html, html.reduce-motion { scroll-behavior: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .caret { animation: none; }
+}

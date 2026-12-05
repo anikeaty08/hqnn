@@ -34,3 +34,16 @@ def test_estimate_of_unknown_job_kind_is_a_validation_error():
 
     with pytest.raises(Invalid):
         estimate_cents("nope", {})
+
+
+def test_standardisation_keeps_stereochemistry():
+    """Canonical-tautomer clean-up must not turn (S)- and (R)- (or E/Z) into the same molecule."""
+    from app.chem.standardize import standardise_with_stats as std
+
+    s, r = std("C[C@H](N)C(=O)O"), std("C[C@@H](N)C(=O)O")
+    assert s.smiles != r.smiles and s.inchikey != r.inchikey
+    # a stereocentre beside a ketone (a movable proton) is the case RDKit's default flattens
+    a, b = std("C[C@H](CC)C(=O)C"), std("C[C@@H](CC)C(=O)C")
+    assert a.inchikey != b.inchikey
+    e, z = std("C/C=C/C(=O)O"), std("C/C=C\C(=O)O")
+    assert e.inchikey != z.inchikey
