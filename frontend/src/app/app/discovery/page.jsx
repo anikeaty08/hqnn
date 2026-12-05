@@ -54,6 +54,15 @@ function Run({ runId, project }) {
   const act = async (fn, ok) => { try { await fn(); if (ok) toast(ok); load(); } catch (e) { toast(e.message, { tone: 'error' }); } };
   const control = (a) => act(() => api(`/agent/runs/${runId}/${a}`, { method: 'POST' }), `Run ${a === 'stop' ? 'stopped' : a === 'pause' ? 'paused' : 'resumed'}`);
   const report = useApi(run?.report_id ? `/reports/${run.report_id}` : null, [run?.report_id], { enabled: !!run?.report_id });
+  // A running run that has not changed for 45 s is almost always waiting for a worker to start; say so.
+  const sig = run ? `${run.status}|${run.spent_cents}|${run.steps.map((x) => x.status).join(',')}` : '';
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    setStalled(false);
+    if (!run || run.status !== 'running') return undefined;
+    const t = setTimeout(() => setStalled(true), 45000);
+    return () => clearTimeout(t);
+  }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
   if (error && !run) return <ErrorNote error={error} onRetry={load} />;
   if (!run) return <Loading rows={3} />;
   const spent = run.spent_cents / Math.max(1, run.budget_cents);
@@ -66,6 +75,11 @@ function Run({ runId, project }) {
           <div className="flex justify-between font-mono text-[12px] text-taupe"><span>Budget</span><span>{cents(run.spent_cents)} of {cents(run.budget_cents)}</span></div>
           <Meter value={spent} />
         </div>
+        {stalled && run.status === 'running' && (
+          <Notice tone="warn" title="Waiting for a worker to pick this run up.">
+            Nothing has changed for a while. A background worker starts on demand and can take a minute or two. If this stays here, the run is queued but no worker has started. Your run is safe and will continue on its own.
+          </Notice>
+        )}
         {parked && (
           <Notice tone="warn" title="Budget exhausted. The run is parked.">
             <div className="mt-2 flex flex-wrap items-end gap-3"><Field label="New budget (cents)"><Input type="number" min={run.budget_cents + 1} value={budget} onChange={(e) => setBudget(e.target.value)} className="w-40" /></Field><Btn size="sm" disabled={!budget} onClick={() => act(() => api(`/agent/runs/${runId}/budget`, { method: 'POST', body: { budget_cents: Number(budget) } }), 'Budget raised')}>Raise budget</Btn></div>
