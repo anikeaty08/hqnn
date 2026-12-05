@@ -4,7 +4,7 @@ import { useApi } from '../../lib/hooks';
 import { ago, date } from '../../lib/format';
 import { ErrorNote, Loading, Panel, cx } from '../app/kit';
 
-const SOURCES = { ask: 'Ask AI', discovery: 'Discovery', relevance: 'Topic checks' };
+const SOURCES = { ask: 'Assistant', discovery: 'Agent', relevance: 'Topic checks' };
 const fmt = (n) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}M` : n >= 1000 ? `${(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : `${n}`);
 
 function Bar({ percent }) {

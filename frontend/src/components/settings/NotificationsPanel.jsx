@@ -16,7 +16,7 @@ export function NotificationsPanel() {
       {!prefs.data ? <Loading rows={1} /> : (
         <div className="flex items-start justify-between gap-6">
           <p className="max-w-md text-[14px] leading-relaxed text-taupe">
-            Email me when a long job finishes: screening, generation, docking, training, renders and Discovery campaigns. You always get an in-app notification.
+            Email me when a long job finishes: screening, generation, docking, training, renders and agent jobs. You always get an in-app notification.
           </p>
           <Toggle checked={!!prefs.data.email_alerts} disabled={state.loading} onChange={(on) => save(on)} label={prefs.data.email_alerts ? 'On' : 'Off'} />
         </div>

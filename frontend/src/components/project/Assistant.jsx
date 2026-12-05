@@ -41,7 +41,7 @@ function Instructions({ project, editable, onSaved }) {
   return (
     <Panel caption="Instructions" title="How the assistant works in this project">
       <p className="mb-4 text-[14px] leading-relaxed text-taupe">
-        Ask AI and Discovery follow these in every chat and run of this project, for every member. For example: who the work is for, the target, limits to respect, the tone you want.
+        The assistant and the agent follow these in every chat of this project, for every member. For example: who the work is for, the target, limits to respect, the tone you want.
       </p>
       <Textarea rows={7} value={text} maxLength={MAX_INSTRUCTIONS} disabled={!editable} onChange={(e) => setText(e.target.value)} aria-label="Project instructions"
         placeholder={'We design oral CNS drugs for BACE-1.\nKeep hERG risk below 0.3 and MW under 450.\nAnswer for medicinal chemists; cite sources.'} />
