@@ -6,7 +6,7 @@ from sqlalchemy import text
 
 from app.core.db import session_scope
 from app.core.deps import Db, User_
-from app.core.errors import Invalid
+from app.core.errors import Forbidden, Invalid
 from app.models.core import User
 from app.services.auth import clean_name, profile
 from app.services.projects import ProjectService
@@ -71,5 +71,8 @@ async def update_me(body: ProfileIn, user: User_, db: Db) -> dict:
 
 @router.delete("/me", status_code=204)
 async def delete_account(user: User_, db: Db) -> None:
-    """Everything the user owns is purged at once, and the deletion itself is logged."""
+    """Everything the user owns is purged at once, and the deletion itself is logged. A signed-in session only:
+    a leaked API key must not be able to erase the account."""
+    if user.via == "api_key":
+        raise Forbidden("deleting an account needs a signed-in session, not an API key")
     await ProjectService(db).delete_account(user.id)

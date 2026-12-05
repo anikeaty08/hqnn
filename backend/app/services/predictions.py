@@ -157,6 +157,12 @@ class PredictionService:
             from app.core.errors import Invalid
 
             raise Invalid("model must be quantum, classical or both")
+        if project_id is not None:  # molecules and runs are only ever written into a project the caller can edit
+            from app.core.deps import require_project
+
+            await require_project(self.db, user_id, project_id, "editor")
+        if constraint_set_id is not None:  # another user's rules are never readable through a prediction
+            await ConstraintService(self.db).get(user_id, constraint_set_id)
         mol_row = await MoleculeService(self.db).get_or_create(smiles, name)
         mol = Chem.MolFromSmiles(mol_row.canonical_smiles)
         computed = descriptors.compute(mol)

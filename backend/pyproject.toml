@@ -24,7 +24,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-chem = ["rdkit>=2024.3", "meeko>=0.5", "vina>=1.2.5"]
+chem = ["rdkit>=2024.3", "meeko>=0.5", "vina>=1.2.5", "gemmi>=0.6"]
 # AiZynthFinder pins an older RDKit line; keep it isolated from the main chemistry/API extra.
 retro = ["aizynthfinder==4.4.1"]
 # Phase 1 needs molecular standardisation and descriptors, but not the later-stage

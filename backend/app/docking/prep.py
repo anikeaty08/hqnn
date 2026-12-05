@@ -76,8 +76,15 @@ def find_box(pdb_text: str, user_box: dict | None = None, chain: str | None = No
 def clean_receptor(pdb_text: str, chain: str | None = None) -> str:
     """Protein only: drop waters, ions, additives and ligands (and other chains if one is chosen)."""
     out = []
+    first_alt: dict[tuple, str] = {}  # residue -> the alternate location we keep (the first one listed)
     for ln in pdb_text.splitlines():
         if ln.startswith("ATOM  ") and (chain is None or ln[21].strip() == chain):
+            alt = ln[16]
+            if alt != " ":  # alternate locations: keep one conformer per residue, as most docking tools do
+                key = (ln[21], ln[22:27], ln[17:20])
+                if first_alt.setdefault(key, alt) != alt:
+                    continue
+                ln = ln[:16] + " " + ln[17:]
             out.append(ln)
         elif ln.startswith("TER"):
             out.append(ln)

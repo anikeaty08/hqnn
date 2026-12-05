@@ -287,25 +287,6 @@ class JobRunner:
         except Exception:
             log.exception("parked-run recheck failed for job %s", job_id)
 
-
-async def wake_parent_step(db, job: Job, status: str) -> None:
-    """A Discovery step waiting on this job moves on; the run itself held no worker meanwhile."""
-    from app.models.ai import AgentRun, AgentStep
-
-    step = (await db.execute(select(AgentStep).where(AgentStep.child_job_id == job.id, AgentStep.status == "waiting_job"))).scalar_one_or_none()
-    if step is None:
-        return
-    step.status = "done" if status == "succeeded" else "failed"
-    step.actual_cents = max(step.actual_cents, job.actual_cents or step.est_cents)
-    step.result_ref = {"job_id": str(job.id), "status": status, "result": job.result or {}, "error": job.error}
-    step.summary = step.summary or f"{job.kind} {status}"
-    run = (await db.execute(select(AgentRun).where(AgentRun.id == step.agent_run_id))).scalar_one()
-    run.spent_cents += step.actual_cents - step.est_cents if step.actual_cents > step.est_cents else 0
-    await emit(db, run.user_id, "agent.step", {"run_id": str(run.id), "n": step.step_no, "status": step.status, "summary": step.summary}, run.job_id)
-    if run.job_id:
-        await requeue_parked(db, run.job_id)
-
-
     async def run_forever(self, stop: asyncio.Event) -> None:
         """Long-poll loop with periodic recovery of committed-but-unsent jobs."""
         from app.services.jobs import JobService
@@ -332,6 +313,24 @@ async def wake_parent_step(db, job: Job, status: str) -> None:
             if msg is None:
                 continue
             await self.handle(msg)
+
+
+async def wake_parent_step(db, job: Job, status: str) -> None:
+    """A Discovery step waiting on this job moves on; the run itself held no worker meanwhile."""
+    from app.models.ai import AgentRun, AgentStep
+
+    step = (await db.execute(select(AgentStep).where(AgentStep.child_job_id == job.id, AgentStep.status == "waiting_job"))).scalar_one_or_none()
+    if step is None:
+        return
+    step.status = "done" if status == "succeeded" else "failed"
+    step.actual_cents = max(step.actual_cents, job.actual_cents or step.est_cents)
+    step.result_ref = {"job_id": str(job.id), "status": status, "result": job.result or {}, "error": job.error}
+    step.summary = step.summary or f"{job.kind} {status}"
+    run = (await db.execute(select(AgentRun).where(AgentRun.id == step.agent_run_id))).scalar_one()
+    run.spent_cents += step.actual_cents - step.est_cents if step.actual_cents > step.est_cents else 0
+    await emit(db, run.user_id, "agent.step", {"run_id": str(run.id), "n": step.step_no, "status": step.status, "summary": step.summary}, run.job_id)
+    if run.job_id:
+        await requeue_parked(db, run.job_id)
 
 
 EMAIL_KINDS = {"batch_screen", "generation", "docking", "training", "render", "retrosynthesis", "report", "agent_run"}

@@ -56,10 +56,10 @@ def receptor_pdbqt(clean_pdb: str) -> str:
         src = Path(d) / "rec.pdb"
         src.write_text(clean_pdb)
         out = Path(d) / "rec"
-        r = subprocess.run([exe, "--read_pdb", str(src), "-o", str(out), "-p"], capture_output=True, text=True, timeout=300)  # noqa: S603
+        r = subprocess.run([exe, "--read_pdb", str(src), "-o", str(out), "-p", "--allow_bad_res"], capture_output=True, text=True, timeout=300)  # noqa: S603
         f = Path(str(out) + ".pdbqt")
         if r.returncode != 0 or not f.exists():
-            raise DockingError(f"receptor preparation failed: {r.stderr[-300:]}")
+            raise DockingError(f"receptor preparation failed: {(r.stdout + r.stderr).strip()[-400:]}")  # meeko reports on stdout
         return f.read_text()
 
 
@@ -82,7 +82,10 @@ def dock(
         raise DockingError("vina and meeko are required for docking: pip install vina meeko") from exc
     clean = prep.clean_receptor(receptor_pdb)
     v = Vina(sf_name="vina", cpu=cpus, seed=seed, verbosity=0)
-    v.set_receptor(rigid_pdbqt_string=receptor_pdbqt(clean))
+    with tempfile.TemporaryDirectory() as d:  # vina >= 1.2.6 loads the receptor from a file only
+        rec = Path(d) / "receptor.pdbqt"
+        rec.write_text(receptor_pdbqt(clean))
+        v.set_receptor(rigid_pdbqt_filename=str(rec))
     v.set_ligand_from_string(ligand_pdbqt(smiles))
     v.compute_vina_maps(center=box["center"], box_size=box["size"])
     v.dock(exhaustiveness=exhaustiveness, n_poses=n_poses)

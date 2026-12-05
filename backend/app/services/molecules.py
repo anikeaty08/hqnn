@@ -45,6 +45,8 @@ class MoleculeService:
             async with self.db.begin_nested():
                 await self.db.flush()
         except IntegrityError:  # a concurrent request inserted the same molecule first
+            if row in self.db:
+                self.db.expunge(row)
             return (await self.db.execute(select(Molecule).where(Molecule.inchikey == std.inchikey))).scalar_one()
         return row
 

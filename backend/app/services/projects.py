@@ -132,6 +132,10 @@ class ProjectService:
             return
         if as_utc(row.deleted_at) < utcnow() - timedelta(days=get_settings().trash_retention_days):
             raise Conflict("past the 30-day Trash window")
+        if project_id is not None:  # undoing a delete takes the same role as deleting
+            role = await self._role_ignoring_delete(user_id, project_id)
+            if role not in (("owner",) if entity == "project" else ("owner", "editor")):
+                raise Forbidden(f"you need the {'owner' if entity == 'project' else 'editor'} role to restore this")
         row.deleted_at = None
         await audit.record(self.db, user_id, entity, entity_id, "restore")
 

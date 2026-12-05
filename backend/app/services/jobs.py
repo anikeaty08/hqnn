@@ -81,7 +81,8 @@ class JobService:
         except IntegrityError:  # lost the race with a concurrent identical request
             if not idempotency_key:
                 raise
-            self.db.expunge(job)
+            if job in self.db:  # the failed savepoint may already have dropped it
+                self.db.expunge(job)
             return (await self.db.execute(select(Job).where(Job.owner_id == user_id, Job.idempotency_key == idempotency_key))).scalar_one()
         await audit.record(self.db, user_id, "job", job.id, "create", after={"kind": kind, "queue": job.queue})
         if not defer_send:
