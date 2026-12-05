@@ -1,4 +1,4 @@
-# The `heavy` queue: HQNN training, docking, Blender renders on Spot GPU instances that scale to zero.
+# The `heavy` queue: HQNN training, docking, Blender renders on CPU Spot instances that scale to zero (none of it uses a GPU: PennyLane simulators, Vina, and Blender Cycles on CPU).
 data "aws_iam_policy_document" "batch_assume" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -62,8 +62,8 @@ resource "aws_security_group_rule" "db_from_batch" {
   source_security_group_id = aws_security_group.batch.id
 }
 
-resource "aws_batch_compute_environment" "gpu_spot" {
-  compute_environment_name_prefix = "hqnn-gpu-spot-"
+resource "aws_batch_compute_environment" "cpu_spot" {
+  compute_environment_name_prefix = "hqnn-cpu-spot-"
   type                            = "MANAGED"
   service_role                    = aws_iam_role.batch_service.arn
   compute_resources {
@@ -72,7 +72,7 @@ resource "aws_batch_compute_environment" "gpu_spot" {
     min_vcpus           = 0 # scaled to zero when idle
     desired_vcpus       = 0
     max_vcpus           = 32
-    instance_type       = var.batch_gpu_instance_types
+    instance_type       = var.batch_instance_types
     instance_role       = aws_iam_instance_profile.batch.arn
     subnets             = aws_subnet.private[*].id
     security_group_ids  = [aws_security_group.batch.id]
@@ -85,7 +85,7 @@ resource "aws_batch_job_queue" "heavy" {
   priority = 1
   compute_environment_order {
     order               = 1
-    compute_environment = aws_batch_compute_environment.gpu_spot.arn
+    compute_environment = aws_batch_compute_environment.cpu_spot.arn
   }
 }
 resource "aws_batch_job_definition" "heavy_worker" {
@@ -116,7 +116,6 @@ resource "aws_batch_job_definition" "heavy_worker" {
     resourceRequirements = [
       { type = "VCPU", value = "4" },
       { type = "MEMORY", value = "15000" },
-      { type = "GPU", value = "1" },
     ]
     environment = concat(local.common_env, [{ name = "DB_HOST", value = local.db_host }])
     secrets     = local.db_url_secret

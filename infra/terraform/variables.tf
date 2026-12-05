@@ -44,7 +44,7 @@ variable "api_image" {
 
 variable "heavy_image" {
   type        = string
-  description = "ECR image URI:tag for the Batch (GPU) worker"
+  description = "ECR image URI:tag for the Batch (heavy) worker"
 }
 
 variable "retro_image" {
@@ -87,9 +87,9 @@ variable "heavy_dispatcher_max_concurrency" {
   default = 10
 }
 
-variable "batch_gpu_instance_types" {
+variable "batch_instance_types" {
   type    = list(string)
-  default = ["g5.xlarge", "g4dn.xlarge"]
+  default = ["m6i.2xlarge", "m5.2xlarge", "m6a.2xlarge"]
 }
 
 variable "cache_node_type" {

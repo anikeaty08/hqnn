@@ -8,7 +8,7 @@ Anything slower than about two seconds is a job: batch screening, large upload v
 |---|---|---|
 | `cpu` | ECS Fargate, scaled on queue depth from 0 | batch screening, validation, generation, reports, Discovery runs |
 | `retro` | isolated ECS Fargate worker, scaled on queue depth from 0 | AiZynthFinder retrosynthesis (separate RDKit dependency line) |
-| `heavy` | AWS Batch on Spot EC2, scaled to 0 when idle | HQNN training, docking, Blender renders (GPU instance type) |
+| `heavy` | AWS Batch on Spot EC2, scaled to 0 when idle | HQNN training, docking, Blender renders (CPU instance types) |
 
 All run the same codebase as the API (`python -m app.worker`) and call the same services. In Docker, API and workers share Redis-backed queues; in AWS they use SQS. The retrosynthesis worker has a separate image because AiZynthFinder pins an older RDKit line. See [`backend-architecture.png`](../diagrams/backend-architecture.png).
 
@@ -52,6 +52,6 @@ A Discovery run is a job whose detail table is `agent_runs`. When one of its ste
 
 - Heavy workers scale to zero when the queue is empty.
 - Per-user concurrency limits on each queue, so one user cannot occupy every worker.
-- Per-user daily limits on paid work (GPU minutes, Bedrock tokens, quantum hardware shots).
+- Per-user daily limits on paid work (heavy-job minutes, Bedrock tokens, quantum hardware shots).
 - Estimated cost is shown before any job is confirmed.
 - An AWS Budgets alert is set on day one.

@@ -191,7 +191,7 @@ A research goal becomes a plan, the plan becomes rows in the database, and a ste
 
 ### 5.13 3D render pipeline
 
-RDKit builds the 3D conformer, headless Blender renders a still and a turntable on a Spot GPU instance, and the files land in S3.
+RDKit builds the 3D conformer, headless Blender renders a still and a turntable on a CPU Spot instance, and the files land in S3.
 
 ![Render pipeline](docs/diagrams/render-pipeline.png)
 
