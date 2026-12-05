@@ -147,3 +147,9 @@ variable "heavy_dispatcher_reserve" {
   default     = true
   description = "Reserve Lambda concurrency for the dispatcher. Needs an account quota above 10; free-tier plan accounts must set false."
 }
+
+variable "auth_mode" {
+  type        = string
+  default     = "cognito"
+  description = "cognito (hosted UI) or local (the app's own accounts and signed sessions, which the bundled website uses)"
+}

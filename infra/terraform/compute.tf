@@ -34,7 +34,7 @@ resource "aws_iam_role_policy_attachment" "execution" {
 data "aws_iam_policy_document" "execution_secrets" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.db.arn, aws_secretsmanager_secret.search.arn, aws_secretsmanager_secret.openai.arn]
+    resources = [aws_secretsmanager_secret.db.arn, aws_secretsmanager_secret.search.arn, aws_secretsmanager_secret.openai.arn, aws_secretsmanager_secret.jwt.arn]
   }
   statement {
     actions   = ["kms:Decrypt"]
@@ -154,7 +154,7 @@ locals {
   PY
   common_env = [
     { name = "APP_ENV", value = var.env == "prod" ? "production" : "staging" },
-    { name = "AUTH_MODE", value = "cognito" },
+    { name = "AUTH_MODE", value = var.auth_mode },
     { name = "COGNITO_REGION", value = var.region },
     { name = "COGNITO_USER_POOL_ID", value = aws_cognito_user_pool.main.id },
     { name = "COGNITO_APP_CLIENT_ID", value = aws_cognito_user_pool_client.web.id },
@@ -176,6 +176,7 @@ locals {
     { name = "DB_SECRET", valueFrom = aws_secretsmanager_secret.db.arn },
     { name = "TAVILY_API_KEY", valueFrom = aws_secretsmanager_secret.search.arn },
     { name = "OPENAI_API_KEY", valueFrom = aws_secretsmanager_secret.openai.arn },
+    { name = "DEV_JWT_SECRET", valueFrom = aws_secretsmanager_secret.jwt.arn },
   ]
   db_host = aws_db_instance.main.address
 }

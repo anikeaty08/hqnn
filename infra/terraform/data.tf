@@ -194,3 +194,17 @@ resource "aws_ecr_repository" "retro" {
   image_tag_mutability = "IMMUTABLE"
   image_scanning_configuration { scan_on_push = true }
 }
+
+# Signing key for the app-managed sessions (AUTH_MODE=local). Generated here, never committed, never printed.
+resource "random_password" "jwt" {
+  length  = 64
+  special = false
+}
+resource "aws_secretsmanager_secret" "jwt" {
+  name       = "hqnn/${var.env}/session-signing-key"
+  kms_key_id = aws_kms_key.main.arn
+}
+resource "aws_secretsmanager_secret_version" "jwt" {
+  secret_id     = aws_secretsmanager_secret.jwt.id
+  secret_string = random_password.jwt.result
+}
