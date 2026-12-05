@@ -63,6 +63,9 @@ def configure_sdk() -> None:
     key = get_settings().openai_api_key
     if key:
         set_default_openai_key(key)
+        import os
+
+        os.environ.setdefault("OPENAI_API_KEY", key)  # LiteLLM-based helpers (relevance, mem0) read the environment
     set_tracing_disabled(True)
     _configured = True
 

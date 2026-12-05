@@ -14,6 +14,7 @@ from app.core.deps import ROLE_RANK, get_role, require_project
 from app.core.errors import Conflict, Forbidden, Invalid, NotFound
 from app.models.ai import AgentRun, ChatMessage, ChatSession
 from app.models.base import as_utc, utcnow
+from app.models.support import ApiKey
 from app.models.core import Comment, Project, ProjectMember, ProjectMolecule, Target, TargetStructure, User
 from app.models.support import AuditLog, Report
 from app.services import audit
@@ -194,7 +195,8 @@ class ProjectService:
         for pid in owned:
             await self.db.execute(update(Project).where(Project.id == pid).values(deleted_at=utcnow() - timedelta(days=365)))
         await self.purge_expired()
-        await self.db.execute(update(User).where(User.id == user_id).values(deleted_at=utcnow(), email="", display_name=None))
+        await self.db.execute(update(User).where(User.id == user_id).values(deleted_at=utcnow(), email=f"deleted-{user_id}@deleted.invalid", display_name=None))
+        await self.db.execute(update(ApiKey).where(ApiKey.user_id == user_id, ApiKey.revoked_at.is_(None)).values(revoked_at=utcnow()))
 
     async def activity(self, user_id: uuid.UUID, project_id: uuid.UUID, limit: int = 100) -> list[AuditLog]:
         """The Activity view: a timeline over the audit log, no new backend."""

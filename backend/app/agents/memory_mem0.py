@@ -47,8 +47,7 @@ def config() -> dict:
                 {"provider": "fastembed", "config": {"model": s.mem0_embed_model, "embedding_dims": s.mem0_embed_dims}})  # fmt: skip
     dims = s.embedding_dim if s.mem0_embedder == "aws_bedrock" else s.mem0_embed_dims
     return {
-        # top_p=None: current Claude models reject temperature and top_p together
-        "llm": {"provider": "litellm", "config": {"model": s.mem0_llm_model or s.openai_model, "temperature": 0, "top_p": None, "max_tokens": 800}},
+        "llm": {"provider": "litellm", "config": {"model": s.mem0_llm_model or s.openai_model, "api_key": s.openai_api_key or None, "temperature": 0, "top_p": None, "max_tokens": 800}},
         "embedder": embedder,
         "vector_store": {"provider": "pgvector", "config": {"connection_string": dsn, "collection_name": s.mem0_collection, "embedding_model_dims": dims}},
         "history_db_path": s.mem0_history_path,

@@ -73,6 +73,9 @@ async def get_user(
         ).scalar_one_or_none()
         if row is None:
             raise Unauthorized("invalid API key")
+        owner_deleted = (await db.execute(select(User.deleted_at).where(User.id == row.user_id))).scalar_one_or_none()
+        if owner_deleted is not None:
+            raise Unauthorized("invalid API key")
         await _api_limiter.check(f"key:{row.id}")  # rate-limit per API key
         await db.execute(update(ApiKey).where(ApiKey.id == row.id).values(last_used_at=datetime.now(UTC)))
         return CurrentUser(row.user_id, "", "api_key")

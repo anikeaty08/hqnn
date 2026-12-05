@@ -46,6 +46,8 @@ async def _recover_undispatched(stop: asyncio.Event) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     s = get_settings()
+    if s.app_env not in ("local", "test") and s.auth_mode == "dev":
+        raise RuntimeError("AUTH_MODE=dev is only allowed when APP_ENV is local or test")
     applog.configure()
     from app.agents import ws_handlers  # noqa: F401  (registers the Ask AI / Discovery socket handlers)
     await hub.start_listener(asyncpg_dsn(s.database_url))

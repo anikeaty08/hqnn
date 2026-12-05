@@ -62,7 +62,7 @@ REFUSALS = {
 _NUM = re.compile(r"(?<![\w.])[-−]?\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?%?")
 _CITE_IDX = re.compile(r"\[\d+(?:[,\s-]+\d+)*\]")
 _YEAR = re.compile(r"^(19|20)\d\d$")
-_IDENT = re.compile(r"(PMID:?\s*\d+|DOI:?\s*\S+|CHEMBL\d+|CYP\d[A-Z]\d+|\bP\d{5}\b|\b[A-Z0-9]{4}\b)", re.I)
+_IDENT = re.compile(r"(PMID:?\s*\d+|DOI:?\s*\S+|CHEMBL\d+|CYP\d[A-Z]\d+|\bP\d{5}\b|\b[1-9](?=[A-Za-z0-9]{0,2}[A-Za-z])[A-Za-z0-9]{3}\b)", re.I)
 
 
 def _to_float(tok: str) -> float | None:

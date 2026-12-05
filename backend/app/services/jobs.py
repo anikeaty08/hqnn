@@ -43,6 +43,10 @@ COST_MODEL = {
 
 
 def estimate_cents(kind: str, payload: dict) -> int:
+    if kind not in COST_MODEL:
+        from app.core.errors import Invalid
+
+        raise Invalid(f"unknown job kind: {kind}")
     return int(COST_MODEL[kind](payload))
 
 

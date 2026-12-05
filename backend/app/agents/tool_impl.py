@@ -73,6 +73,10 @@ async def similar_drugs(ctx: AppContext, smiles: str, k: int = 5) -> dict:
 
 
 async def lookup_pubchem(ctx: AppContext, name: str) -> dict:
+    from app.clients.search import contains_structure
+
+    if contains_structure(name):  # unpublished structures never leave the platform
+        raise Invalid("look up a compound by name, not by structure")
     c = await pubchem.lookup_name(name)
     out = {"source": "PubChem", "cid": c.cid, "smiles": c.smiles, "formula": c.formula, "iupac_name": c.iupac_name, "url": f"https://pubchem.ncbi.nlm.nih.gov/compound/{c.cid}"}
     ctx.citations.append({"kind": "platform", "id": f"PubChem CID {c.cid}", "title": f"{name.strip().capitalize()} (PubChem CID {c.cid})", "url": out["url"]})

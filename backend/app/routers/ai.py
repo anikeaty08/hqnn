@@ -59,16 +59,16 @@ async def approve_step(step_id: uuid.UUID, user: User_, db: Db) -> dict:
     return {"step_id": str(s.id), "approved_by": str(s.approved_by)}
 
 
-@router.post("/agent/runs/{run_id}/{action}", status_code=202)
-async def control(run_id: uuid.UUID, action: str, user: User_, db: Db) -> dict:
-    run = await DiscoveryService(db).control(user.id, run_id, action)
-    return {"run_id": str(run.id), "status": run.status}
-
-
 @router.post("/agent/runs/{run_id}/budget", status_code=202)
 async def raise_budget(run_id: uuid.UUID, body: BudgetIn, user: User_, db: Db) -> dict:
     run = await DiscoveryService(db).raise_budget(user.id, run_id, body.budget_cents)
     return {"run_id": str(run.id), "status": run.status, "budget_cents": run.budget_cents}
+
+
+@router.post("/agent/runs/{run_id}/{action}", status_code=202)
+async def control(run_id: uuid.UUID, action: str, user: User_, db: Db) -> dict:
+    run = await DiscoveryService(db).control(user.id, run_id, action)
+    return {"run_id": str(run.id), "status": run.status}
 
 
 class SessionPatch(BaseModel):

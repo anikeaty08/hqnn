@@ -32,8 +32,7 @@ async def llm_on_topic(text: str) -> bool:
                 model=get_settings().openai_model,
                 api_key=get_settings().openai_api_key or None,
                 messages=[{"role": "system", "content": _PROMPT}, {"role": "user", "content": text[:2000]}],
-                max_tokens=3,
-                temperature=0,
+                max_completion_tokens=3,
             ),
             timeout=8,
         )
