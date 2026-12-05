@@ -96,7 +96,7 @@ class ReportService:
         await self.db.flush()
         key = f"reports/{run.project_id}/{rep.id}.pdf"
         rep.pdf_s3_uri = await self.storage.put(key, render_pdf(content), "application/pdf")
-        await audit.record(self.db, run.id, "report", rep.id, "create", actor_kind="agent")
+        await audit.record(self.db, run.user_id, "report", rep.id, "create", actor_kind="agent")  # actor_id is a users FK; the run id is not a user
         return rep.id
 
     async def molecule_report(self, user_id: uuid.UUID, project_id: uuid.UUID, molecule_id: uuid.UUID, report_dict: dict) -> Report:

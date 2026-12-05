@@ -186,7 +186,8 @@ class JobRunner:
                 raise RuntimeError(f"no handler registered for job kind {job.kind!r}")
             result = await handler(ctx)
             await self._finish(job.id, "succeeded", result=result or {})
-            await ctx.clear_checkpoint()
+            with contextlib.suppress(Exception):  # a cleanup failure must not turn a finished job back into a retry
+                await ctx.clear_checkpoint()
             await self._ack(msg)
             return "succeeded"
         except JobParked:
@@ -215,7 +216,7 @@ class JobRunner:
                 await self._ack(msg)
                 return "failed"
             async with session_scope() as db:  # back to queued; the delivery mechanism retries it
-                await db.execute(update(Job).where(Job.id == job.id).values(status="queued", error=err))
+                await db.execute(update(Job).where(Job.id == job.id, Job.status == "running").values(status="queued", error=err))  # never resurrect a cancelled or finished job
             await self._extend(msg, min(2 ** job.attempts * 5, 60))
             return "retry"
         finally:
@@ -228,6 +229,8 @@ class JobRunner:
             job = (await db.execute(select(Job).where(Job.id == job_id))).scalar_one()
             if job.status == "cancelled" and status == "succeeded":
                 status = "cancelled"  # a cancel that raced the final write wins
+            if job.status in ("succeeded", "cancelled") and status == "failed":
+                return  # a late failure never overwrites a terminal state
             job.status, job.finished_at, job.error = status, utcnow(), error
             if status == "succeeded":
                 job.progress_pct, job.result = 100.0, result
