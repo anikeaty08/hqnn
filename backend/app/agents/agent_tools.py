@@ -45,17 +45,18 @@ async def act_call(ctx: AppContext, name: str, args: dict) -> dict:
 
 @function_tool
 async def generate_candidates(ctx: RunContextWrapper[AppContext], seed_smiles: Optional[str] = None, scaffold_smiles: Optional[str] = None,
-                              constraint_set_id: Optional[str] = None, count: int = 100, rounds: int = 5) -> str:
+                              constraint_set_id: Optional[str] = None, count: int = 100, rounds: int = 5, constraints: Optional[str] = None) -> str:
     """Start a candidate generation job: new molecules around a seed or a kept scaffold, scored against the project's constraints. Returns a job id at once.
 
     Args:
         seed_smiles: SMILES of the molecule to generate analogues of.
         scaffold_smiles: SMILES of a core to keep while varying the rest (use instead of a seed).
-        constraint_set_id: Optional constraint set id; omit to use the project's first preset.
+        constraint_set_id: Optional constraint set id (rarely needed; prefer `constraints`).
+        constraints: Name of the constraint set to score against: "Oral drug" (default), "Drug-like", "CNS-active", or one of the project's own. Ask the user if the choice matters.
         count: How many candidates to aim for (max 500).
         rounds: Design rounds (max 10).
     """
-    return _dump(await act_call(ctx.context, "generate_candidates", {"seed_smiles": seed_smiles, "scaffold_smiles": scaffold_smiles, "constraint_set_id": constraint_set_id, "count": count, "rounds": rounds}))
+    return _dump(await act_call(ctx.context, "generate_candidates", {"seed_smiles": seed_smiles, "scaffold_smiles": scaffold_smiles, "constraint_set_id": constraint_set_id, "constraints": constraints, "count": count, "rounds": rounds}))
 
 
 @function_tool
@@ -82,4 +83,26 @@ async def save_to_project(ctx: RunContextWrapper[AppContext], smiles: list[str],
     return _dump(await act_call(ctx.context, "save_to_project", {"smiles": smiles, "stage": stage}))
 
 
+async def ask(c: AppContext, question: str, options: list[str]) -> dict:
+    opts = [o.strip()[:140] for o in options if o and o.strip()][:4]
+    if len(opts) < 2:
+        return {"error": "bad_arguments", "message": "give 2 to 4 options"}
+    if c.emit is not None:
+        await c.emit("chat.question", {"question": question.strip()[:300], "options": opts})
+    c.tool_log.append({"tool": "ask_user", "args": {"question": question[:120]}, "detail": question[:120], "result": f"{len(opts)} options", "ok": True, "ms": 0})
+    return {"status": "asked", "message": "The user has been shown the question with tappable answers. Write one short line introducing it, then stop and wait for their answer."}
+
+
+@function_tool
+async def ask_user(ctx: RunContextWrapper[AppContext], question: str, options: list[str]) -> str:
+    """Ask the user one short question with 2-4 tappable answers when something that matters is missing or ambiguous. Then stop and wait.
+
+    Args:
+        question: One short question.
+        options: 2 to 4 short answers the user can tap, most sensible first. Put what each means in the answer, e.g. "Oral drug: MW under 500, LogP under 5".
+    """
+    return _dump(await ask(ctx.context, question, options))
+
+
+ASK_TOOLS = [ask_user]
 ACTION_TOOLS = [generate_candidates, dock_molecules, save_to_project]

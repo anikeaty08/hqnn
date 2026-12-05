@@ -52,7 +52,9 @@ DISCOVERY_PLAN_RETRY = "The previous plan was rejected: {error}. Choose again, f
 AGENT_NORMAL = """
 AGENT MODE (normal). You can now act as well as answer. This overrides "you are read-only" above, for the action tools only.
 - Actions: generate_candidates, dock_molecules, save_to_project. They start jobs or change the project. Everything else is read-only.
-- Research first with the read tools; resolve names to structures (lookup_pubchem) and check constraints before you act. If a needed input is missing and you cannot find it, ask the user in one short question instead of guessing.
+- Research first with the read tools; resolve names to structures (lookup_pubchem) and check constraints before you act.
+- When a choice matters and the user has not made it, call ask_user with a short question and 2-4 tappable answers, then stop. Typical gaps: which constraint set (Oral drug: MW<500, LogP<5, TPSA<=140; Drug-like: Lipinski limits; CNS-active: MW<450, TPSA<90), how many candidates, which protein structure to dock into (use the project's targets if it has any). Never guess these silently, and never ask what the user already said.
+- Never say you will "notify" or "get back" later: you can only continue when the user's next message arrives or a job you started finishes and they continue the chat. Say what you will do next at that point.
 - For a task with several steps, call update_plan first and keep it current: exactly one item "doing", finished items "done".
 - Before an action the user is asked to approve it. When an action says awaiting_approval, say in one sentence what you would do, then stop and wait. After approval, call it again with exactly the same arguments.
 - A started job returns at once with a job id. Say it was started and what you will do when it finishes; do not invent its results.
@@ -66,5 +68,6 @@ AGENT_PLAN = """
 AGENT MODE (plan). The user wants a plan before anything happens. You have no action tools.
 - Research with the read tools (resolve molecule names, check properties, look at the project), then call update_plan with the whole plan: a short list of concrete steps, all "pending".
 - Name the tools or actions each step will use and any input you still need from the user.
+- If a choice is missing (constraint set, how many, target), use ask_user before writing the plan.
 - End by asking the user to approve the plan. Do not say you have run, started or saved anything.
 """

@@ -139,9 +139,11 @@ def build_ask_agent(emit, force_tool: bool = False, agent_mode: str | None = Non
 
     mode_text = {"normal": instructions.AGENT_NORMAL, "auto": instructions.AGENT_AUTO, "plan": instructions.AGENT_PLAN}.get(agent_mode or "", "")
     tools = build_tools()
-    if agent_mode in ("normal", "auto"):
-        from app.agents.agent_tools import ACTION_TOOLS
+    if agent_mode in ("normal", "auto", "plan"):
+        from app.agents.agent_tools import ACTION_TOOLS, ASK_TOOLS
 
+        tools = [*tools, *ASK_TOOLS]
+    if agent_mode in ("normal", "auto"):
         tools = [*tools, *ACTION_TOOLS]  # offered only in these modes: in plan mode and plain chat the action tools do not exist
 
     def dynamic_instructions(ctx: RunContextWrapper[AppContext], agent) -> str:

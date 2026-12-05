@@ -41,6 +41,7 @@ def test_the_sdk_toolset_by_mode():
     assert not names(None) & gate.ACTION_TOOLS
     assert not names("plan") & gate.ACTION_TOOLS
     assert names("normal") >= gate.ACTION_TOOLS and names("auto") >= gate.ACTION_TOOLS
+    assert "ask_user" not in names(None) and all("ask_user" in names(m) for m in ("normal", "plan", "auto"))  # questions in every agent mode
 
 
 async def _run(mode, approved, monkeypatch):
@@ -93,3 +94,33 @@ async def test_an_action_needs_a_project():
 
     res = await act_call(ctx, "save_to_project", {"smiles": ["CCO"], "stage": "shortlisted"})
     assert res["error"] == "invalid"
+
+
+async def test_ask_user_shows_a_question_with_tappable_options():
+    from app.agents.agent_tools import ask
+
+    events = []
+
+    async def emit(kind, payload):
+        events.append((kind, payload))
+
+    ctx = AppContext(uuid.uuid4(), uuid.uuid4(), agent_mode="plan")
+    ctx.emit = emit
+    out = await ask(ctx, "Which constraints?", ["Oral drug", "CNS-active", "", "Drug-like"])
+    assert out["status"] == "asked" and events == [("chat.question", {"question": "Which constraints?", "options": ["Oral drug", "CNS-active", "Drug-like"]})]
+    assert (await ask(ctx, "Which?", ["only one"]))["error"] == "bad_arguments"
+
+
+async def test_the_agent_creates_the_built_in_constraint_sets_when_a_project_has_none(users):
+    from app.core.db import session_scope
+    from app.services.projects import ProjectService
+
+    async with session_scope() as db:
+        p = await ProjectService(db).create(users["alice"], "P")
+        ctx = AppContext(users["alice"], p.id, agent_mode="auto")
+        _, name = await actions._constraint_set(db, ctx, p.id, None, None)
+        assert name == "Oral drug"  # the sensible default, not whichever sorts first
+        _, named = await actions._constraint_set(db, ctx, p.id, None, "cns-active")
+        assert named == "CNS-active"
+        _, fallback = await actions._constraint_set(db, ctx, p.id, None, "no such set")
+        assert fallback == "Oral drug"

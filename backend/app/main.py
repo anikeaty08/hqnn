@@ -60,15 +60,15 @@ async def lifespan(app: FastAPI):
             log.info("registered production models: %s", ", ".join(changed))
     except Exception:  # noqa: BLE001 - the schema may not exist yet (run migrations)
         log.warning("model registry sync skipped", exc_info=True)
-    if s.app_env in ("local", "test"):
-        from app.core.db import session_scope
-        from app.models.seed import seed_all
+    # Built-in constraint presets must exist wherever people sign in, not only locally.
+    from app.core.db import session_scope
+    from app.models.seed import seed_all
 
-        try:
-            async with session_scope() as db:
-                await seed_all(db)
-        except Exception:  # noqa: BLE001 - the schema may not exist yet (run migrations)
-            log.warning("seeding skipped (is the database migrated?)")
+    try:
+        async with session_scope() as db:
+            await seed_all(db)
+    except Exception:  # noqa: BLE001 - the schema may not exist yet (run migrations)
+        log.warning("seeding skipped (is the database migrated?)")
     yield
     recovery_stop.set()
     await recovery_task

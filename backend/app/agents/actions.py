@@ -31,27 +31,44 @@ def _key(ctx: AppContext, name: str, args: dict) -> str:
     return "chat:" + hashlib.sha256(raw.encode()).hexdigest()[:40]
 
 
-async def generate_candidates(ctx: AppContext, seed_smiles: str | None = None, scaffold_smiles: str | None = None, constraint_set_id: str | None = None,
-                              count: int = 100, rounds: int = 5) -> dict:
+DEFAULT_PRESET = "Oral drug"
+
+
+async def _constraint_set(db, ctx: AppContext, pid: uuid.UUID, constraint_set_id: str | None, name: str | None) -> tuple[uuid.UUID, str]:
+    """The constraint set to use: one named by id or name, else "Oral drug". If the built-in presets are missing they
+    are created, so the agent never stops with "create a constraint set first"."""
     from app.services.constraints import ConstraintService
+
+    svc = ConstraintService(db)
+    presets = await svc.list_presets(ctx.user_id, pid)
+    if not presets:
+        await svc.seed_presets()
+        presets = await svc.list_presets(ctx.user_id, pid)
+    if constraint_set_id:
+        want = uuid.UUID(constraint_set_id)
+        return want, next((p.name for p in presets if p.id == want), "your constraint set")
+    wanted = (name or DEFAULT_PRESET).strip().lower()
+    pick = next((p for p in presets if (p.name or "").lower() == wanted), None) or next((p for p in presets if p.name == DEFAULT_PRESET), None) or (presets[0] if presets else None)
+    if pick is None:
+        raise Invalid("no constraint set is available")
+    return pick.id, pick.name
+
+
+async def generate_candidates(ctx: AppContext, seed_smiles: str | None = None, scaffold_smiles: str | None = None, constraint_set_id: str | None = None,
+                              count: int = 100, rounds: int = 5, constraints: str | None = None) -> dict:
     from app.services.generation import GenerationRequest, GenerationService
 
     pid = _project(ctx)
     if not (seed_smiles or scaffold_smiles):
         raise Invalid("give a seed molecule (seed_smiles) or a scaffold (scaffold_smiles)")
-    args = {"seed_smiles": seed_smiles, "scaffold_smiles": scaffold_smiles, "constraint_set_id": constraint_set_id, "count": count, "rounds": rounds}
+    args = {"seed_smiles": seed_smiles, "scaffold_smiles": scaffold_smiles, "constraint_set_id": constraint_set_id, "constraints": constraints, "count": count, "rounds": rounds}
     async with session_scope() as db:
         await require_project(db, ctx.user_id, pid, "editor")
-        if constraint_set_id:
-            cs = uuid.UUID(constraint_set_id)
-        else:
-            presets = await ConstraintService(db).list_presets(ctx.user_id, pid)
-            if not presets:
-                raise Invalid("this project has no constraint set; create one first")
-            cs = presets[0].id
+        cs, cs_name = await _constraint_set(db, ctx, pid, constraint_set_id, constraints)
         req = GenerationRequest(pid, cs, "scaffold" if scaffold_smiles else "seed", None, seed_smiles, scaffold_smiles, count=max(1, min(int(count), 500)), rounds=max(1, min(int(rounds), 10)))
         _, job = await GenerationService(db).start(ctx.user_id, req, idempotency_key=_key(ctx, "generate_candidates", args))
-        return {"status": "started", "job_id": str(job.id), "what": "generating candidate molecules", "next": "the user is notified when it finishes; then read it with get_job_result"}
+        return {"status": "started", "job_id": str(job.id), "what": "generating candidate molecules", "constraints": cs_name, "count": req.count, "rounds": req.rounds,
+                     "next": "tell the user it started, which constraints it uses, and that you will continue when it finishes; then read it with get_job_result"}
 
 
 async def _molecule_ids(db, ctx: AppContext, smiles: list[str] | None, stage: str, top_k: int) -> list[uuid.UUID]:

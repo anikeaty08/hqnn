@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chem.constraints import PRESETS
@@ -37,6 +37,8 @@ COMPUTED_PROPERTIES = {
 
 async def seed_all(db: AsyncSession) -> None:
     """Seed stable property metadata before constraint presets; safe to call on every local start."""
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        await db.execute(text("select pg_advisory_xact_lock(7311001)"))  # two API tasks starting together must not both seed
     existing = set((await db.execute(select(Property.key))).scalars())
     for task in TASKS:
         if task.key not in existing:

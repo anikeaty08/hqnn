@@ -185,6 +185,7 @@ function ApiKeys() {
           <Table rows={keys.data} columns={[
             { key: 'name', label: 'Name', render: (k) => <span className="font-medium">{k.name}</span> },
             { key: 'prefix', label: 'Prefix', render: (k) => <span className="font-mono text-[12px]">{k.prefix}…</span> },
+            { key: 'created', label: 'Created', render: (k) => <span className="text-taupe">{ago(k.created_at)}</span> },
             { key: 'used', label: 'Last used', render: (k) => <span className="text-taupe">{k.last_used_at ? ago(k.last_used_at) : 'never'}</span> },
             { key: 'a', label: '', align: 'right', render: (k) => (k.revoked ? <Badge>revoked</Badge> : <Btn size="sm" variant="ghost" onClick={() => revoke(k)}>Revoke</Btn>) },
           ]} />
