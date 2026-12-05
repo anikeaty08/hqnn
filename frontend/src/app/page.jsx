@@ -10,6 +10,8 @@ import Loader from '../components/Loader';
 import { ScrollProgress } from '../components/ui';
 import { initSmoothScroll } from '../lib/motion';
 import Intelligence from '../components/Intelligence';
+import { Proof, Trust, Faq } from '../components/Proof';
+import { Architecture } from '../components/Diagrams';
 
 export default function Home() {
   useEffect(() => {
@@ -41,6 +43,17 @@ export default function Home() {
         <Approach />
 
         <Intelligence />
+
+        {/* Under the hood: the model and the workflow, drawn */}
+        <Architecture />
+
+        {/* Proof: real, held-out numbers and the honest quantum-vs-classical comparison */}
+        <Proof />
+
+        {/* Trust: what the platform refuses to do with your data and its answers */}
+        <Trust />
+
+        <Faq />
       </main>
 
       {/* Footer */}
