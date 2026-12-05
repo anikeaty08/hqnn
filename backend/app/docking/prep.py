@@ -92,6 +92,24 @@ def clean_receptor(pdb_text: str, chain: str | None = None) -> str:
     return "\n".join(out) + "\n"
 
 
+def pocket_pdb(pdb_text: str, center: list[float] | tuple[float, float, float], radius: float = 14.0) -> str:
+    """The part of the receptor a viewer needs: every residue with an atom within `radius` Å of the box centre
+    (whole residues, protein only, no waters), as PDB text. A full structure is megabytes; the pocket is a few KB."""
+    atoms = [a for a in parse_pdb(pdb_text) if a.record == "ATOM" and a.resname not in WATER]
+    c = np.asarray(center, dtype=float)
+    near = {(a.chain, a.resseq) for a in atoms if float(np.linalg.norm(np.asarray(a.xyz) - c)) <= radius}
+    keep = []
+    for ln in pdb_text.splitlines():
+        if ln.startswith("ATOM  ") and len(ln) >= 26:
+            try:
+                key = (ln[21].strip() or "A", int(ln[22:26]))
+            except ValueError:
+                continue
+            if key in near and ln[17:20].strip() not in WATER:
+                keep.append(ln)
+    return "\n".join(keep) + "\nEND\n" if keep else ""
+
+
 def contacts(pose_xyz: np.ndarray, receptor: list[Atom], cutoff: float = 4.0) -> list[dict]:
     """Residues with any heavy atom within `cutoff` Å of the pose, with the closest distance — the
     "inspect the pose and contacts" panel."""

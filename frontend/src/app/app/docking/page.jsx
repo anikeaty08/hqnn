@@ -8,6 +8,7 @@ import { num, short } from '../../../lib/format';
 import { Badge, Btn, Empty, ErrorNote, Field, Input, Json, KV, Loading, Notice, PageHeader, Panel, Segmented, Select, Table, Tabs, Toggle, useToast } from '../../../components/app/kit';
 import Molecule2D from '../../../components/app/Molecule2D';
 import { JobCard, WithProject, canEdit } from '../../../components/app/common';
+import { PoseViewer } from '../../../components/app/PoseViewer';
 
 function DockResult({ runId, onReady }) {
   const toast = useToast();
@@ -26,8 +27,9 @@ function DockResult({ runId, onReady }) {
     <Panel caption={`Docking run ${short(d.id)}`} title="Binding pose" actions={<>{['pdb', 'sdf', 'csv', 'json'].map((f) => <Btn key={f} size="sm" variant="outline" onClick={() => download(`/exports/docking/${d.id}`, { query: { format: f }, filename: `docking-${short(d.id)}.${f}` }).catch((e) => toast(e.message, { tone: 'error' }))}>{f.toUpperCase()}</Btn>)}</>}>
       <KV cols={4} items={[['Status', d.status], ['Structure', d.pdb_id || '—'], ['Best score', d.best_score != null ? `${num(d.best_score)} kcal/mol` : '—'], ['Contacts', contacts.length || '—']]} />
       {contacts.length > 0 && <div className="mt-6"><Table rows={contacts} rowKey={(c, i) => i} columns={Object.keys(contacts[0]).slice(0, 5).map((k) => ({ key: k, label: k.replace(/_/g, ' '), render: (c) => <span className="font-mono text-[12.5px]">{typeof c[k] === 'number' ? num(c[k]) : String(c[k])}</span> }))} /></div>}
+      {d.status === 'succeeded' && d.pose_url && <div className="mt-6"><PoseViewer runId={d.id} /></div>}
       {d.pose_url && <p className="mt-5 text-[13px]"><a className="underline underline-offset-4" href={assetUrl(d.pose_url)} target="_blank" rel="noreferrer">Open pose file</a></p>}
-      {d.status === 'succeeded' && onReady && <div className="mt-5"><Btn size="sm" onClick={() => onReady(d)}>Render this pose in 3D</Btn></div>}
+      {d.status === 'succeeded' && onReady && <div className="mt-5"><Btn size="sm" onClick={() => onReady(d)}>Make a cinematic render (slow)</Btn></div>}
     </Panel>
   );
 }
@@ -86,11 +88,11 @@ function Render({ project, preset }) {
   const [molecule, setMolecule] = useState(preset?.molecule || '');
   const [dockId, setDockId] = useState(preset?.runId || '');
   const [turntable, setTurntable] = useState(true);
-  const [res, setRes] = useState(1080);
-  const [samples, setSamples] = useState(128);
+  const [res, setRes] = useState(720);
+  const [samples, setSamples] = useState(32);
   const [out, setOut] = useState(null);
   const mols = board.data ? Object.values(board.data.columns).flat() : [];
-  const [start, state] = useAction(() => api('/render', { method: 'POST', body: { project_id: project.id, molecule_id: molecule, docking_run_id: dockId.trim() || null, turntable, resolution: Number(res), samples: Number(samples) } }), { onSuccess: setOut });
+  const [start, state] = useAction(() => api('/render', { method: 'POST', body: { project_id: project.id, molecule_id: molecule, docking_run_id: dockId || null, turntable, resolution: Number(res), samples: Number(samples) } }), { onSuccess: setOut });
   const { job } = useJob(out?.job_id);
   const result = useApi(out ? `/render/${out.render_id}` : null, [out?.render_id, job?.status], { enabled: !!out });
   const d = result.data;
@@ -99,7 +101,7 @@ function Render({ project, preset }) {
       <Panel caption="Blender" title="Cinematic render" className="h-fit">
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); start(); }}>
           <Field label="Molecule"><Select required value={molecule} onChange={(e) => setMolecule(e.target.value)}><option value="" disabled>Choose…</option>{mols.map((m) => <option key={m.molecule_id} value={m.molecule_id}>{m.label || m.name || m.smiles.slice(0, 32)}</option>)}</Select></Field>
-          <Field label="Docking run id" hint="Optional: render the molecule in its binding pose."><Input mono value={dockId} onChange={(e) => setDockId(e.target.value)} /></Field>
+          {dockId && <p className="text-[13px] text-taupe">Rendering in its docked pose.</p>}
           <Toggle checked={turntable} onChange={setTurntable} label="Also render a turntable video" />
           <div className="grid grid-cols-2 gap-3">
             <Field label="Resolution"><Input type="number" min="256" max="2160" step="64" value={res} onChange={(e) => setRes(e.target.value)} /></Field>
@@ -110,7 +112,7 @@ function Render({ project, preset }) {
         </form>
       </Panel>
       <div className="space-y-6">
-        {!out ? <Empty title="A still and a turntable" body="Renders run on a GPU worker. You can leave this page and come back; the job keeps going." /> : (
+        {!out ? <Empty title="A still and a turntable" body="Cinematic renders run on a CPU worker and take a few minutes. For a quick look, use the interactive 3D view under each docking result." /> : (
           <>
             <JobCard jobId={out.job_id} title="Render" showResult={false} compact />
             {d?.still_url && <Panel caption="Still" title="HD render"><img src={assetUrl(d.still_url)} alt="Rendered molecule" className="w-full rounded-xl border border-ink/10" /></Panel>}
@@ -125,22 +127,15 @@ function Render({ project, preset }) {
 function DockingInner() {
   const [tab, setTab] = useState('dock');
   const [preset, setPreset] = useState(null);
-  const [open, setOpen] = useState('');
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow="Design" title="Docking & 3D" description="Dock molecules into a protein target with AutoDock Vina, inspect the pose and contacts, and request a cinematic Blender render." />
+      <PageHeader eyebrow="Design" title="Docking & 3D" description="Dock molecules into a protein target with AutoDock Vina, explore the pose in an interactive 3D view, and request a cinematic render when you need one." />
       <WithProject purpose="dock molecules">
         {(project) => (
           <>
-            <Tabs value={tab} onChange={setTab} tabs={[{ value: 'dock', label: 'Dock' }, { value: 'render', label: 'Render' }, { value: 'open', label: 'Open a run' }]} />
+            <Tabs value={tab} onChange={setTab} tabs={[{ value: 'dock', label: 'Dock' }, { value: 'render', label: 'Render' }]} />
             {tab === 'dock' && <Dock project={project} onRender={(p) => { setPreset(p); setTab('render'); }} />}
             {tab === 'render' && <Render key={preset?.runId || 'x'} project={project} preset={preset} />}
-            {tab === 'open' && (
-              <div className="space-y-6">
-                <Panel caption="Lookup" title="Open a docking run"><div className="flex max-w-xl gap-2"><Input mono placeholder="docking run id" value={open} onChange={(e) => setOpen(e.target.value)} /></div></Panel>
-                {open.trim().length >= 32 && <DockResult runId={open.trim()} />}
-              </div>
-            )}
           </>
         )}
       </WithProject>

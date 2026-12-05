@@ -350,6 +350,16 @@ def test_receptor_is_cleaned_to_protein_only_and_contacts_are_found():
     assert ct[0]["residue"] == "ALA1" and ct[0]["distance"] <= 1.1 and all(c["residue"] != "GLY2" for c in ct) and prep.contacts(np.empty((0, 3)), prep.parse_pdb(PDB)) == []
 
 
+def test_pocket_pdb_keeps_whole_nearby_residues_and_drops_waters_and_far_atoms():
+    from app.docking import prep
+
+    near = prep.pocket_pdb(PDB, [12.0, 12.0, 5.5], radius=3.0)
+    assert "ALA" in near and near.endswith("END" + chr(10)) and "HOH" not in near
+    assert prep.pocket_pdb(PDB, [500.0, 500.0, 500.0], radius=3.0) == ""  # nothing near: nothing to draw
+    everything = prep.pocket_pdb(PDB, [12.0, 12.0, 5.5], radius=1000.0)
+    assert len(everything) >= len(near) and all(ln.startswith("ATOM  ") for ln in everything.splitlines() if ln and ln != "END")
+
+
 def test_pdb_ids_are_validated_and_docking_without_vina_fails_clearly():
     from app.clients.rcsb import valid_pdb_id
     from app.docking import vina

@@ -1,4 +1,4 @@
-"""Render job (heavy queue, GPU Spot): an HD still and a turntable video → S3.
+"""Render job (heavy queue, CPU Spot): a still and a short turntable video → S3.
 
 Frames render in batches of 24 and the finished-frame list is checkpointed, so a Spot reclaim costs
 one batch (jobs.md "renders checkpoint every frame batch")."""
@@ -47,7 +47,7 @@ async def build_scene(ctx: JobContext) -> sc.Scene:
 
 @handles("render")
 async def run(ctx: JobContext) -> dict:
-    s = pipeline.RenderSettings(ctx.payload.get("resolution", 1080), ctx.payload.get("samples", 128), ctx.payload.get("frames", 120) or 120)
+    s = pipeline.RenderSettings(ctx.payload.get("resolution", 720), ctx.payload.get("samples", 32), ctx.payload.get("frames", 48) or 48)
     exe = pipeline.blender_executable()
     scene = await build_scene(ctx)
     ck = await ctx.load_checkpoint() or {"still": False, "frames": []}

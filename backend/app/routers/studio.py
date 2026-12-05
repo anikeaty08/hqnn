@@ -51,8 +51,8 @@ class RenderIn(BaseModel):
     molecule_id: uuid.UUID
     docking_run_id: uuid.UUID | None = None
     turntable: bool = True
-    resolution: int = Field(default=1080, ge=256, le=2160)
-    samples: int = Field(default=128, ge=8, le=1024)
+    resolution: int = Field(default=720, ge=256, le=2160)
+    samples: int = Field(default=32, ge=8, le=1024)
 
 
 class RetrosynthesisIn(BaseModel):
@@ -114,6 +114,12 @@ async def dock(body: DockIn, user: User_, db: Db) -> dict:
 @router.get("/docking/{run_id}")
 async def docking_result(run_id: uuid.UUID, user: User_, db: Db) -> dict:
     return await DockingService(db).get(user.id, run_id)
+
+
+@router.get("/docking/{run_id}/view")
+async def docking_view(run_id: uuid.UUID, user: User_, db: Db) -> dict:
+    """The docked pose and the pocket around it as text, for the in-browser 3D viewer."""
+    return await DockingService(db).view(user.id, run_id)
 
 
 @router.post("/render", status_code=202)

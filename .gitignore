@@ -91,3 +91,4 @@ screenshots/
 tfplan*
 *.tfplan
 *.tfstate*
+frontend/e2e/out/

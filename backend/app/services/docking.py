@@ -77,8 +77,25 @@ class DockingService:
         return {"id": str(run.id), "status": job.status, "pdb_id": run.pdb_id, "best_score": run.best_score, "box": run.box, "contacts": run.contacts,
                 "pose_url": self.storage.presign_get(run.pose_uri.split("://", 1)[1].split("/", 1)[-1] if run.pose_uri and run.pose_uri.startswith("s3://") else run.pose_uri.replace("local://", "")) if run.pose_uri else None}  # fmt: skip
 
+    async def view(self, user_id: uuid.UUID, run_id: uuid.UUID) -> dict:
+        """Everything the in-browser 3D viewer draws: the docked pose and the pocket around it, as text."""
+        from app.clients.rcsb import fetch_pdb
+        from app.clients.storage import key_from_uri
+        from app.docking import prep
+
+        run = (await self.db.execute(select(DockingRun).where(DockingRun.id == run_id))).scalar_one_or_none()
+        if run is None or not run.pose_uri:
+            raise NotFound("this docking run has no pose yet")
+        job = (await self.db.execute(select(Job).where(Job.id == run.job_id))).scalar_one()
+        if job.project_id:
+            await require_project(self.db, user_id, job.project_id, "viewer")
+        pose = (await self.storage.get(key_from_uri(run.pose_uri))).decode()
+        center = (run.box or {}).get("center")
+        receptor = prep.pocket_pdb(await fetch_pdb(run.pdb_id), center) if center else ""
+        return {"id": str(run.id), "pdb_id": run.pdb_id, "pose_pdb": pose, "receptor_pdb": receptor, "box": run.box, "best_score": run.best_score, "contacts": run.contacts}
+
     async def request_render(self, user_id: uuid.UUID, project_id: uuid.UUID, molecule_id: uuid.UUID, docking_run_id: uuid.UUID | None = None,
-                             turntable: bool = True, resolution: int = 1080, samples: int = 128) -> tuple[Render, Job]:  # fmt: skip
+                             turntable: bool = True, resolution: int = 720, samples: int = 32) -> tuple[Render, Job]:  # fmt: skip
         await require_project(self.db, user_id, project_id, "editor")
         await MoleculeService(self.db).get(molecule_id)
         if not 256 <= resolution <= 2160 or not 8 <= samples <= 1024:
@@ -87,7 +104,7 @@ class DockingService:
             d = (await self.db.execute(select(DockingRun).where(DockingRun.id == docking_run_id))).scalar_one_or_none()
             if d is None or d.molecule_id != molecule_id:
                 raise NotFound("docking run not found for this molecule")
-        settings = {"turntable": turntable, "resolution": resolution, "samples": samples, "frames": 120 if turntable else 0}
+        settings = {"turntable": turntable, "resolution": resolution, "samples": samples, "frames": 48 if turntable else 0}
         job = await JobService(self.db).create(user_id, "render", {"molecule_id": str(molecule_id), "docking_run_id": str(docking_run_id) if docking_run_id else None, **settings}, project_id=project_id)  # fmt: skip
         r = Render(job_id=job.id, molecule_id=molecule_id, docking_run_id=docking_run_id, project_id=project_id, settings=settings)
         self.db.add(r)
