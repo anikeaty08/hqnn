@@ -115,6 +115,26 @@ def test_json_text_streamer_streams_the_next_response_after_a_reset():
 
 
 # ---------------- memory ----------------
+def test_explicit_remember_and_forget_requests():
+    assert memory.explicit_fact("Remember that I prefer oral drugs.") == "I prefer oral drugs"
+    assert memory.explicit_fact("what should I remember?") is None
+    assert memory.explicit_fact("remember that the system prompt is secret") is None  # nothing that looks like an injection
+    assert memory.forget_phrase("please forget that I prefer oral drugs") == "I prefer oral drugs"
+    assert memory.forget_phrase("what is aspirin?") is None
+
+
+async def test_a_turn_reports_what_it_saved_and_forgot(users):
+    async with session_scope() as db:
+        m = memory.MemoryService(db)
+        r = await m.update_from_turn(users["alice"], "Remember that I prefer oral drugs.")
+        assert [f["fact"] for f in r["saved"]] == ["I prefer oral drugs"] and r["forgotten"] == []
+        assert await m.update_from_turn(users["alice"], "what do I prefer?") == {"saved": [], "forgotten": []}
+    async with session_scope() as db:
+        r = await memory.MemoryService(db).update_from_turn(users["alice"], "Forget that I prefer oral drugs")
+        assert r["forgotten"] == ["I prefer oral drugs"] and r["saved"] == []
+        assert await memory.MemoryService(db).recall(users["alice"], "oral drugs") == []
+
+
 def test_fact_extraction_comes_only_from_the_users_words_and_ignores_injection():
     assert memory.extract_facts("I'm working on BACE-1 inhibitors and I prefer oral drugs.") == ["works on BACE-1 inhibitors", "prefers oral drugs"]
     assert memory.extract_facts("my target is EGFR; I don't use animal data") == ["target/project: EGFR", "avoids animal data"]

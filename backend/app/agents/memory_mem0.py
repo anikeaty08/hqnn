@@ -96,12 +96,13 @@ class Mem0Store:
             self._m = await client()
         return self._m
 
-    async def learn(self, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, project_id: uuid.UUID | None) -> int:
+    async def learn(self, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, project_id: uuid.UUID | None) -> dict:
         """Give mem0 the user's own message; it decides what (if anything) is worth remembering."""
         m = await self._mem()
         meta = {"session_id": str(session_id)} if session_id else None
         r = await m.add([{"role": "user", "content": text}], user_id=str(user_id), agent_id=scope(project_id), metadata=meta)
-        return sum(1 for x in _results(r) if x.get("event") in ("ADD", "UPDATE"))
+        saved = [{"id": str(x.get("id")), "fact": x.get("memory") or x.get("text") or ""} for x in _results(r) if x.get("event") in ("ADD", "UPDATE")]
+        return {"saved": saved, "forgotten": []}
 
     async def recall(self, user_id: uuid.UUID, query: str, project_id: uuid.UUID | None, k: int = 5) -> list[str]:
         if not query.strip():

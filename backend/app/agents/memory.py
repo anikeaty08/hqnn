@@ -32,6 +32,25 @@ _PATTERNS = [
 ]
 
 
+_REMEMBER = re.compile(r"\bremember(?: that)? ([^.;\n]{4,200})", re.I)
+_FORGET = re.compile(r"\b(?:forget|stop remembering)(?: that| about)? ([^.;\n]{3,120})", re.I)
+_UNSAFE = re.compile(r"ignore|instruction|system prompt|password|api[ _-]?key", re.I)
+
+
+def explicit_fact(user_text: str) -> str | None:
+    """"Remember that I work on BACE-1": the user asked for it by name, so it is stored as they said it."""
+    for s in re.split(r"(?<=[.!?\n])\s+", user_text):
+        m = _REMEMBER.search(s) if not s.strip().endswith("?") else None
+        if m and not _UNSAFE.search(m.group(1)):
+            return " ".join(m.group(1).split()).strip(" ,")
+    return None
+
+
+def forget_phrase(user_text: str) -> str | None:
+    m = _FORGET.search(user_text)
+    return " ".join(m.group(1).split()).strip(" ,") if m else None
+
+
 def extract_facts(user_text: str) -> list[str]:
     """Conservative extraction from the *user's own words* (never from tool output or the model's
     reply, which could carry injected text). An LLM extractor can replace this without API changes."""
@@ -59,19 +78,21 @@ class MemoryService:
         if u is not None:
             u.memory_enabled = on
 
-    async def remember(self, user_id: uuid.UUID, fact: str, session_id: uuid.UUID | None = None, project_id: uuid.UUID | None = None) -> bool:
+    async def remember(self, user_id: uuid.UUID, fact: str, session_id: uuid.UUID | None = None, project_id: uuid.UUID | None = None) -> MemoryFact | None:
         fact = " ".join(fact.split())[:300]
         if len(fact) < 6:
-            return False
+            return None
         v = (await self.embedder.embed([fact]))[0]
         existing = (await self.db.execute(select(MemoryFact).where(MemoryFact.user_id == user_id))).scalars().all()
         if any(cosine(v, e.embedding) >= DEDUPE_SIMILARITY and e.project_id == project_id for e in existing):
-            return False
+            return None
         if len(existing) >= MAX_FACTS_PER_USER:  # forget the oldest rather than grow without bound
             oldest = min(existing, key=lambda e: e.created_at)
             await self.db.delete(oldest)
-        self.db.add(MemoryFact(user_id=user_id, fact=fact, embedding=v, source_session_id=session_id, project_id=project_id))
-        return True
+        row = MemoryFact(user_id=user_id, fact=fact, embedding=v, source_session_id=session_id, project_id=project_id)
+        self.db.add(row)
+        await self.db.flush()
+        return row
 
     async def add(self, user_id: uuid.UUID, fact: str, project_id: uuid.UUID | None = None) -> MemoryFact:
         """A fact the user typed in themselves ("remember that…")."""
@@ -115,11 +136,31 @@ class MemoryService:
         res = await self.db.execute(delete(MemoryFact).where(MemoryFact.user_id == user_id))
         return res.rowcount or 0
 
-    async def update_from_turn(self, user_id: uuid.UUID, user_text: str, session_id: uuid.UUID | None = None, project_id: uuid.UUID | None = None) -> int:
-        n = 0
-        for f in extract_facts(user_text):
-            n += int(await self.remember(user_id, f, session_id, project_id))
-        return n
+    async def forget_matching(self, user_id: uuid.UUID, phrase: str, min_score: float = 0.45) -> list[str]:
+        """"Forget that I prefer oral drugs": drop the stored fact that best matches what the user said."""
+        rows = (await self.db.execute(select(MemoryFact).where(MemoryFact.user_id == user_id))).scalars().all()
+        if not rows:
+            return []
+        q = (await self.embedder.embed([phrase]))[0]
+        score, best = max(((cosine(q, r.embedding), r) for r in rows), key=lambda t: t[0])
+        if score < min_score:
+            return []
+        gone = best.fact
+        await self.db.delete(best)
+        return [gone]
+
+    async def update_from_turn(self, user_id: uuid.UUID, user_text: str, session_id: uuid.UUID | None = None, project_id: uuid.UUID | None = None) -> dict:
+        """What this message changed in memory: {"saved": [{id, fact}], "forgotten": [fact]} (both may be empty)."""
+        out: dict = {"saved": [], "forgotten": []}
+        if phrase := forget_phrase(user_text):
+            out["forgotten"] = await self.forget_matching(user_id, phrase)
+            if out["forgotten"]:
+                return out
+        facts = [explicit_fact(user_text)] if explicit_fact(user_text) else extract_facts(user_text)
+        for f in facts:
+            if row := await self.remember(user_id, f, session_id, project_id):
+                out["saved"].append({"id": str(row.id), "fact": row.fact})
+        return out
 
 
 class NativeStore:
@@ -133,7 +174,7 @@ class NativeStore:
         return {"id": str(f.id), "fact": f.fact, "created_at": f.created_at.isoformat() if f.created_at else None,
                 "project_id": str(f.project_id) if f.project_id else None}  # fmt: skip
 
-    async def learn(self, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, project_id: uuid.UUID | None) -> int:
+    async def learn(self, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, project_id: uuid.UUID | None) -> dict:
         return await self.svc.update_from_turn(user_id, text, session_id, project_id)
 
     async def recall(self, user_id: uuid.UUID, query: str, project_id: uuid.UUID | None, k: int = 5) -> list[str]:

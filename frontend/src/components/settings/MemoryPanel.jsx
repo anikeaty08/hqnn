@@ -13,14 +13,10 @@ export function MemoryPanel() {
   const toast = useToast();
   const settings = useApi('/memory/settings');
   const facts = useApi('/memory');
-  const [text, setText] = useState('');
   const [clearing, setClearing] = useState(false);
 
   const [toggle, tState] = useAction((on) => api('/memory/settings', { method: 'PUT', body: { enabled: on } }), {
     onSuccess: (r) => { settings.setData(r); toast(r.enabled ? 'Memory is on' : 'Memory is off'); },
-  });
-  const [add, aState] = useAction(() => api('/memory', { method: 'POST', body: { fact: text.trim() } }), {
-    onSuccess: () => { setText(''); facts.reload(); toast('Remembered'); },
   });
   const forget = async (f) => {
     try { await api(`/memory/${f.id}`, { method: 'DELETE' }); facts.reload(); } catch (err) { toast(err.message, { tone: 'error' }); }
@@ -41,17 +37,13 @@ export function MemoryPanel() {
     <Panel id="memory" caption="Memory" title="What the assistant remembers"
       actions={settings.data && <Toggle checked={!!enabled} disabled={tState.loading} onChange={(on) => toggle(on)} label={enabled ? 'On' : 'Off'} />}>
       <p className="text-[14px] leading-relaxed text-taupe">
-        Facts come only from your own words, never from tools or the web. Personal facts are used in every chat; facts learned in a project stay in that project.
+        The assistant saves facts from what you tell it in chat, never from tools or the web, and shows a note when it does. Say “forget that…” to remove one. Personal facts are used in every chat; facts learned in a project stay in that project. Edit or delete any of them here.
         {enabled === false && <strong className="mt-2 block font-medium text-ink">Memory is off: nothing is recalled or learned. What is stored stays until you delete it.</strong>}
       </p>
-      <form className="mt-5 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) add(); }}>
-        <Input value={text} maxLength={300} onChange={(e) => setText(e.target.value)} placeholder="Remember that I prefer oral drugs" aria-label="New personal memory" />
-        <Btn type="submit" loading={aState.loading} disabled={!text.trim()}>Add</Btn>
-      </form>
-      <div className="mt-2"><ErrorNote error={aState.error || tState.error || facts.error || settings.error} /></div>
+      <div className="mt-2"><ErrorNote error={tState.error || facts.error || settings.error} /></div>
       {facts.loading && !facts.data ? <Loading rows={3} /> : (
         <div className="mt-5 space-y-5">
-          {ordered.length === 0 && <p className="text-[13.5px] text-taupe">Nothing yet. Say things like “I work on BACE-1” in a chat, or add a fact above.</p>}
+          {ordered.length === 0 && <p className="text-[13.5px] text-taupe">Nothing yet. Just tell the assistant things like “I work on BACE-1” or “Remember that I prefer oral drugs”, and they show up here.</p>}
           {ordered.map((g) => (
             <div key={g.projectId || 'personal'}>
               <p className="mb-2 flex items-center gap-2 text-[12px] font-medium text-ink/70">

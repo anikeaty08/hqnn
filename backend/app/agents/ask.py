@@ -264,9 +264,12 @@ class AskService:
         await self._trace(sid, mid, ctx.tool_log)
         await usage_service.record(user_id, "ask", self.s.openai_model, usage[0], usage[1], session_id=sid)
         async with session_scope() as db:
+            changed = {"saved": [], "forgotten": []}
             if remembering:  # facts come from the user's own words only, and stay in this chat's project
-                await self._learn(db, user_id, text, sid, project_id)
+                changed = await self._learn(db, user_id, text, sid, project_id)
             await emit(db, user_id, "chat.done", {"session_id": str(sid), "message_id": str(mid)})
+        if changed["saved"] or changed["forgotten"]:
+            await out({"type": "chat.memory", "session_id": str(sid), **changed})
         await out({"type": "chat.done", "message_id": str(mid), "session_id": str(sid), "citations": citations, "confidence": answer.confidence,
                    "text": answer.text, "steps": steps, "thought_ms": thought_ms})  # fmt: skip
         return {"message_id": str(mid), "session_id": str(sid)}
@@ -303,11 +306,12 @@ class AskService:
             return []
 
     @staticmethod
-    async def _learn(db, user_id: uuid.UUID, text: str, sid: uuid.UUID, project_id: uuid.UUID | None) -> None:
+    async def _learn(db, user_id: uuid.UUID, text: str, sid: uuid.UUID, project_id: uuid.UUID | None) -> dict:
         try:
-            await memory_store(db).learn(user_id, text, sid, project_id)
+            return await memory_store(db).learn(user_id, text, sid, project_id)
         except Exception:  # noqa: BLE001
             log.exception("memory update failed")
+            return {"saved": [], "forgotten": []}
 
     @staticmethod
     async def _trace(sid: uuid.UUID, message_id: uuid.UUID, tool_log: list[dict]) -> None:

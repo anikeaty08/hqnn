@@ -105,6 +105,8 @@ export function AskProvider({ children }) {
       } else if (f.type === 'chat.approval') {
         // The agent wants to act and is waiting: the card carries exactly what an approval will cover.
         patch(id, (c) => ({ ...c, approvals: [...(c.approvals || []).filter((a) => JSON.stringify(a.full_args) !== JSON.stringify(f.full_args) || a.tool !== f.tool), { tool: f.tool, title: f.title, args: f.args, full_args: f.full_args }] }));
+      } else if (f.type === 'chat.memory') {
+        patch(id, (c) => ({ ...c, memoryNote: { saved: f.saved || [], forgotten: f.forgotten || [] } }));
       } else if (f.type === 'chat.reset') {
         patch(id, (c) => {
           if (!c.live) return c;
@@ -151,7 +153,7 @@ export function AskProvider({ children }) {
     if (!t || chat.busy || !sid || status !== 'open') return false;
     const tip = parent !== undefined ? parent : path.length ? path[path.length - 1].m.id : null;
     stick.current = true;
-    patch(sid, (c) => ({ ...c, busy: true, error: null, approvals: [], live: { parent: tip, user: t, a: { content: '', steps: [], startedAt: Date.now() } } }));
+    patch(sid, (c) => ({ ...c, busy: true, error: null, approvals: [], memoryNote: null, live: { parent: tip, user: t, a: { content: '', steps: [], startedAt: Date.now() } } }));
     realtime.send({ type: 'chat.send', session_id: sid, subject: chat.rows?.length ? null : subject, text: t, parent_id: editOf ? null : tip, edit_of: editOf,
       project_id: !chat.rows?.length && projectId ? projectId : null, agent_mode: asMode !== undefined ? asMode : mode, approved });
     return true;
@@ -193,7 +195,7 @@ export function AskProvider({ children }) {
 
   const value = {
     sid, chat, chats, shown, path, status, subject, sessions, project, projects: projects || [], stick,
-    mode, setMode, approve, decline, approvePlan, send, editMessage, pick, fresh, removeSession, renameSession, moveSession,
+    mode, setMode, approve, decline, approvePlan, patchChat: (fn) => patch(sid, fn), send, editMessage, pick, fresh, removeSession, renameSession, moveSession,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

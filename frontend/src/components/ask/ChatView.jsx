@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { api } from '../../lib/api';
 import { label } from '../../lib/format';
 import { ErrorNote, cx } from '../app/kit';
 import { Icon } from '../app/icons';
@@ -44,6 +45,26 @@ function ModeBar() {
 }
 
 const argLine = (args) => Object.entries(args || {}).filter(([, v]) => v !== null && v !== '' && v !== undefined).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${Array.isArray(v) ? v.join(', ') : v}`).join('  ·  ');
+
+/** "Memory updated" under a reply, like ChatGPT's: what was saved or forgotten, with an Undo for new facts. */
+function MemoryNote() {
+  const { chat, patchChat } = useAsk();
+  const n = chat.memoryNote;
+  if (!n || chat.busy || (!n.saved.length && !n.forgotten.length)) return null;
+  const undo = async () => {
+    try { await Promise.all(n.saved.map((f) => api(`/memory/${f.id}`, { method: 'DELETE' }))); } catch {}
+    patchChat((c) => ({ ...c, memoryNote: null }));
+  };
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-taupe">
+      <Icon name="check" className="h-3.5 w-3.5" />
+      {n.saved.length > 0 && <span>Memory updated: {n.saved.map((f) => f.fact).join('; ')}</span>}
+      {n.forgotten.length > 0 && <span>Forgot: {n.forgotten.join('; ')}</span>}
+      {n.saved.length > 0 && <button type="button" onClick={undo} className="underline underline-offset-4 hover:text-ink">Undo</button>}
+      <Link href="/app/settings#memory" className="underline underline-offset-4 hover:text-ink">Manage</Link>
+    </p>
+  );
+}
 
 /** What the agent wants to do next; nothing happens until Approve. */
 function Approvals() {
@@ -172,6 +193,7 @@ export function ChatView({ panelOpen, onTogglePanel }) {
               <AssistantMessage m={chat.live.a} live={!chat.live.a.done} />
             </>
           )}
+          <MemoryNote />
           <Approvals />
           <PlanApproval lastIsAnswer={!chat.live && shown.length > 0 && shown[shown.length - 1].m.role === 'assistant'} />
         </div>
