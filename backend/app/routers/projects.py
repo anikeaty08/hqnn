@@ -93,6 +93,12 @@ async def list_projects(user: User_, db: Db) -> list[dict]:
     return [_project(p, r) for p, r in await ProjectService(db).list(user.id)]
 
 
+@router.get("/invitations")
+async def invitations(user: User_, db: Db) -> list[dict]:
+    """Projects this user has been invited to and has not accepted yet."""
+    return await ProjectService(db).pending_invites(user.id)
+
+
 @router.get("/trash")
 async def trash(user: User_, db: Db) -> list[dict]:
     return await ProjectService(db).trash(user.id)

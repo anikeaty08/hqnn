@@ -8,6 +8,7 @@ from datetime import timedelta
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.config import get_settings
 from app.core.deps import ROLE_RANK, get_role, require_project
@@ -46,6 +47,18 @@ class ProjectService:
             .where(ProjectMember.user_id == user_id, ProjectMember.accepted_at.is_not(None), Project.deleted_at.is_(None))
             .order_by(Project.created_at.desc()))).all()  # fmt: skip
         return [(p, r) for p, r in rows]
+
+    async def pending_invites(self, user_id: uuid.UUID) -> list[dict]:
+        """Invitations waiting for this user to accept, newest first (so they can be seen on the dashboard)."""
+        inviter = aliased(User)
+        rows = (await self.db.execute(
+            select(Project.id, Project.name, ProjectMember.role, ProjectMember.invited_at, inviter.display_name, inviter.email)
+            .join(ProjectMember, ProjectMember.project_id == Project.id)
+            .outerjoin(inviter, inviter.id == ProjectMember.invited_by)
+            .where(ProjectMember.user_id == user_id, ProjectMember.accepted_at.is_(None), Project.deleted_at.is_(None))
+            .order_by(ProjectMember.invited_at.desc()))).all()  # fmt: skip
+        return [{"project_id": str(pid), "project_name": name, "role": role, "invited_at": at.isoformat() if at else None,
+                 "invited_by": by_name or by_email} for pid, name, role, at, by_name, by_email in rows]
 
     async def get(self, user_id: uuid.UUID, project_id: uuid.UUID) -> tuple[Project, str]:
         role = await require_project(self.db, user_id, project_id, "viewer")

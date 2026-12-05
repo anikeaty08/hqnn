@@ -75,12 +75,13 @@ async def test_normal_mode_asks_and_does_not_run(monkeypatch):
 
 async def test_normal_mode_runs_once_approved(monkeypatch):
     res, started, events, ctx = await _run("normal", [gate.fingerprint("generate_candidates", ARGS)], monkeypatch)
-    assert res["status"] == "started" and started == [ARGS] and not events
+    assert res["status"] == "started" and started == [ARGS] and [k for k, _ in events] == ["chat.job"]  # runs, no card; the chat is told which job to follow
+    assert events[0][1]["job_id"] == "j1"
 
 
 async def test_auto_mode_runs_without_asking(monkeypatch):
     res, started, events, _ = await _run("auto", [], monkeypatch)
-    assert res["status"] == "started" and started and not events
+    assert res["status"] == "started" and started and not [k for k, _ in events if k == "chat.approval"]
 
 
 async def test_plan_mode_never_runs_even_if_called(monkeypatch):

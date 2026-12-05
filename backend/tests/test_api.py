@@ -100,6 +100,18 @@ async def test_pending_invite_grants_no_access_until_accepted(client):
     assert (await client.get(f"/projects/{pid}", headers=B)).status_code == 200
 
 
+async def test_an_invited_user_sees_the_invitation_and_it_disappears_once_accepted(client):
+    pid = await mkproject(client)
+    await client.get("/me", headers=B)
+    assert (await client.get("/projects/invitations", headers=B)).json() == []
+    await client.post(f"/projects/{pid}/members", json={"email": "bob@example.com", "role": "viewer"}, headers=A)
+    pending = (await client.get("/projects/invitations", headers=B)).json()
+    assert [(i["project_id"], i["role"]) for i in pending] == [(pid, "viewer")] and pending[0]["project_name"]
+    assert (await client.get("/projects/invitations", headers=A)).json() == []  # the owner has nothing pending
+    await client.post(f"/projects/{pid}/accept", headers=B)
+    assert (await client.get("/projects/invitations", headers=B)).json() == []
+
+
 async def test_owner_cannot_be_demoted_or_removed_and_duplicates_conflict(client):
     pid = await mkproject(client)
     await share_with(client, pid)
