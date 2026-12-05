@@ -3,17 +3,18 @@ version: 0.2
 env:
   variables:
     REG: "902284151052.dkr.ecr.ap-southeast-2.amazonaws.com"
+    TAG: "v1"  # override per build (start-build --environment-variables-override); the ECR repos are immutable
 phases:
   pre_build:
     commands:
       - aws ecr get-login-password --region ap-southeast-2 | docker login --username AWS --password-stdin $REG
   build:
     commands:
-      - docker build -t $REG/hqnn-api:latest --build-arg EXTRAS="chem,ai,ml" backend
-      - docker build -t $REG/hqnn-heavy:latest -f backend/Dockerfile.heavy backend
-      - docker build -t $REG/hqnn-retro:latest --build-arg EXTRAS="retro" backend
+      - docker build -t $REG/hqnn-api:$TAG --build-arg EXTRAS="chem,ai,ml" backend
+      - docker build -t $REG/hqnn-heavy:$TAG -f backend/Dockerfile.heavy backend
+      - docker build -t $REG/hqnn-retro:$TAG --build-arg EXTRAS="retro" backend
   post_build:
     commands:
-      - docker push $REG/hqnn-api:latest
-      - docker push $REG/hqnn-heavy:latest
-      - docker push $REG/hqnn-retro:latest
+      - docker push $REG/hqnn-api:$TAG
+      - docker push $REG/hqnn-heavy:$TAG
+      - docker push $REG/hqnn-retro:$TAG
