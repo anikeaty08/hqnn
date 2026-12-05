@@ -70,8 +70,8 @@ resource "aws_db_instance" "main" {
   engine                          = "postgres"
   engine_version                  = "16"
   instance_class                  = var.db_instance_class
-  allocated_storage               = 50
-  max_allocated_storage           = 500
+  allocated_storage               = var.db_storage_gb
+  max_allocated_storage           = var.db_max_storage_gb == 0 ? null : var.db_max_storage_gb
   storage_type                    = "gp3"
   storage_encrypted               = true
   kms_key_id                      = aws_kms_key.main.arn

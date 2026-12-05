@@ -130,3 +130,14 @@ variable "db_performance_insights" {
   type    = bool
   default = true
 }
+
+variable "db_storage_gb" {
+  type    = number
+  default = 50
+}
+
+variable "db_max_storage_gb" {
+  type        = number
+  default     = 500
+  description = "Storage autoscaling ceiling; 0 turns autoscaling off (free-tier plan accounts)."
+}
