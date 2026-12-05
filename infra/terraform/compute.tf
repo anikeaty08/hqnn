@@ -309,7 +309,8 @@ resource "aws_appautoscaling_policy" "worker_cpu" {
   resource_id        = aws_appautoscaling_target.worker_cpu.resource_id
   scalable_dimension = aws_appautoscaling_target.worker_cpu.scalable_dimension
   target_tracking_scaling_policy_configuration {
-    target_value = 2 # messages visible per running worker
+    # Below 1, so a single waiting job is enough to start a worker from zero (with 2, a backlog of 1 or 2 never did).
+    target_value = 0.5 # messages visible per running worker
     customized_metric_specification {
       metric_name = "ApproximateNumberOfMessagesVisible"
       namespace   = "AWS/SQS"
@@ -348,7 +349,7 @@ resource "aws_appautoscaling_policy" "worker_retro" {
   resource_id        = aws_appautoscaling_target.worker_retro.resource_id
   scalable_dimension = aws_appautoscaling_target.worker_retro.scalable_dimension
   target_tracking_scaling_policy_configuration {
-    target_value = 2
+    target_value = 0.5 # below 1: one waiting job starts a worker from zero
     customized_metric_specification {
       metric_name = "ApproximateNumberOfMessagesVisible"
       namespace   = "AWS/SQS"
