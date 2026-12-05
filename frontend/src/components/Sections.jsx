@@ -5,83 +5,16 @@ import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { FlipChars, FlipText, GridLines, Reveal, ScrubWords } from './fx';
 import { Button } from './ui';
+import Pillars from './Pillars';
 import { scrollTo } from '../lib/motion';
 
 if (typeof window !== 'undefined') {
   gsap.registerPlugin(ScrollTrigger);
 }
 
-// ── Statement: who we are + fanning pillar cards ──────────────────────────
-
-const PILLAR_TONES = ['bg-card text-ink', 'bg-ink text-paper', 'bg-sand text-ink'];
-
-const PILLARS = [
-  {
-    title: 'Predict',
-    body: 'Paste a SMILES string or search a drug by name. The Molecule Report puts predictions, confidence, exact RDKit values, measured evidence, and the nearest approved drugs on one page.',
-  },
-  {
-    title: 'Constrain',
-    body: 'Say what good looks like. Hard limits and soft preferences live in one reusable constraint set, and every failed rule comes back with a plain-language reason.',
-  },
-  {
-    title: 'Compare',
-    body: 'Every prediction can run on the hybrid quantum model, a classical baseline, or both side by side, so the research question stays at the centre of each decision.',
-  },
-];
+// ── Statement: who we are + the stacking pillar cards ──────────────────────────
 
 export function Statement() {
-  const list = useRef(null);
-
-  useLayoutEffect(() => {
-    const mm = gsap.matchMedia(list);
-
-    // Desktop: cards start piled on top of each other and fan out as you scroll in
-    mm.add('(min-width: 768px)', () => {
-      const cards = gsap.utils.toArray(list.current.children);
-      gsap.fromTo(
-        cards,
-        {
-          x: (i, el) => (1 - i) * (el.offsetWidth + 16),
-          y: (i) => (i - 1) * 22,
-          rotate: (i) => (i - 1) * -5,
-          scale: 0.84,
-        },
-        {
-          x: 0,
-          y: 0,
-          rotate: 0,
-          scale: 1,
-          ease: 'power2.out',
-          scrollTrigger: {
-            trigger: list.current,
-            start: 'top 88%',
-            end: 'top 32%',
-            scrub: 1,
-            invalidateOnRefresh: true,
-          },
-        }
-      );
-    });
-
-    // Mobile: each card reveals individually from below
-    mm.add('(max-width: 767px)', () => {
-      gsap.utils.toArray(list.current.children).forEach((card) =>
-        gsap.from(card, {
-          y: 80,
-          scale: 0.9,
-          opacity: 0,
-          duration: 1.1,
-          ease: 'expo.out',
-          immediateRender: false,
-          scrollTrigger: { trigger: card, start: 'top 90%', toggleActions: 'play none none none' },
-        })
-      );
-    });
-
-    return () => mm.revert();
-  }, []);
-
   return (
     <section id="manifesto" className="relative overflow-hidden py-28 lg:py-44">
       <GridLines />
@@ -102,23 +35,7 @@ export function Statement() {
           className="mt-14 max-w-[36ch] font-serif text-[clamp(1.8rem,3.3vw,3.2rem)] leading-[1.14] tracking-[-0.012em]"
         />
 
-        <ol ref={list} className="mt-24 grid gap-4 md:grid-cols-3 lg:mt-32">
-          {PILLARS.map((p, i) => (
-            <li
-              key={p.title}
-              style={{ zIndex: 3 - i }}
-              className={`group relative flex min-h-[300px] flex-col rounded-2xl p-8 shadow-[0_40px_80px_-50px_rgba(6,20,27,0.35)] will-change-transform lg:min-h-[360px] lg:p-10 ${PILLAR_TONES[i % 3]}`}
-            >
-              <span className={`caption ${i === 1 ? 'text-paper/50' : 'text-taupe'}`}>0{i + 1}</span>
-              <h3 className="mt-auto font-serif text-[2.6rem] leading-none lg:text-[3rem]">
-                <FlipText text={p.title} />
-              </h3>
-              <p className={`mt-4 max-w-xs leading-relaxed ${i === 1 ? 'text-paper/70' : 'text-ink/75'}`}>
-                {p.body}
-              </p>
-            </li>
-          ))}
-        </ol>
+        <Pillars />
       </div>
     </section>
   );
