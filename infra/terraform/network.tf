@@ -123,7 +123,9 @@ resource "aws_vpc_endpoint" "s3" {
 }
 
 locals {
-  interface_endpoints = ["sqs", "ecr.api", "ecr.dkr", "logs", "secretsmanager", "bedrock-runtime", "braket", "batch", "kms", "cognito-idp"]
+  # Braket (quantum hardware) is only offered in a few regions; the simulator needs no endpoint.
+  braket_regions      = ["us-east-1", "us-west-1", "us-west-2", "eu-west-2"]
+  interface_endpoints = concat(["sqs", "ecr.api", "ecr.dkr", "logs", "secretsmanager", "bedrock-runtime", "batch", "kms", "cognito-idp"], contains(["us-east-1", "us-west-1", "us-west-2", "eu-west-2"], var.region) ? ["braket"] : [])
 }
 resource "aws_vpc_endpoint" "iface" {
   for_each            = toset(local.interface_endpoints)

@@ -147,10 +147,24 @@ async def safe_call(ctx: AppContext, name: str, args: dict) -> dict:
     except TypeError as exc:
         res = {"error": "bad_arguments", "message": str(exc)}
     ms = int((time.perf_counter() - t0) * 1000)
-    ctx.tool_results.append(json.dumps(res, default=str))
+    ctx.tool_results.append(json.dumps(_traceable(res), default=str))  # numbers the model itself supplied must not "trace" back to it
     ctx.tool_log.append({"tool": name, "args": _short(args), "detail": arg_summary(args), "result": result_summary(res),
                          "ok": not (isinstance(res, dict) and res.get("error")), "ms": ms})  # fmt: skip
     return res
+
+
+_ECHOED = ("input", "query", "pattern", "smarts", "smiles_in")
+
+
+def _traceable(res):
+    """The part of a tool result that counts as evidence: not the arguments it echoed back, and not
+    the text of an error (which often quotes the offending input)."""
+    if not isinstance(res, dict):
+        return res
+    out = {k: v for k, v in res.items() if k not in _ECHOED}
+    if out.get("error"):
+        out.pop("message", None)
+    return out
 
 
 def _short(args: dict) -> dict:

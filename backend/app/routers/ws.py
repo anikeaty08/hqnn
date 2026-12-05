@@ -20,6 +20,7 @@ from app.services.auth import check_session
 from app.core.errors import AppError, RateLimited, Unauthorized
 from app.core.security import SlidingWindowLimiter, hash_secret, looks_like_api_key, verify_jwt
 from app.models.jobs import Job, JobEvent
+from app.models.core import User
 from app.models.support import ApiKey
 from app.realtime.hub import Connection, hub
 from app.realtime.protocol import Auth, JobCancel, JobSubscribe, Pong, Resume, parse_inbound
@@ -53,6 +54,8 @@ async def authenticate(token: str) -> tuple[uuid.UUID, int]:
             key = (await db.execute(select(ApiKey).where(ApiKey.key_hash == hash_secret(token), ApiKey.revoked_at.is_(None)))).scalar_one_or_none()
             if key is None:
                 raise Unauthorized("invalid API key")
+            if (await db.execute(select(User.deleted_at).where(User.id == key.user_id))).scalar_one_or_none() is not None:
+                raise Unauthorized("invalid API key")  # the account was deleted
             return key.user_id, 0
         claims = verify_jwt(token)
         user = await _upsert_user(db, claims.sub, claims.email, claims.name)  # same race-safe bootstrap as HTTP
@@ -164,6 +167,15 @@ async def ws_endpoint(ws: WebSocket) -> None:
                     await asyncio.sleep(0.1)
                     await ws.close(code=4401)
                     return
+                try:  # a signed-out session, a revoked API key or a deleted account ends the socket
+                    await authenticate(first.token)
+                except Unauthorized:
+                    conn.offer({"type": "error", "code": "unauthorized", "message": "signed out"})
+                    await asyncio.sleep(0.1)
+                    await ws.close(code=4401)
+                    return
+                except Exception:  # noqa: BLE001 - a database blip must not drop a healthy socket
+                    log.warning("socket auth recheck failed", exc_info=True)
                 conn.offer({"type": "ping"})
 
         writer = asyncio.create_task(write_loop())

@@ -64,6 +64,8 @@ class SdkRunner:
         if stricter:
             ctx.extra_instructions += "\n\n" + guardrails.STRICT_RETRY
         streamer = guardrails.JsonTextStreamer()
+        result = None
+        spent = lambda: (result.context_wrapper.usage.input_tokens, result.context_wrapper.usage.output_tokens) if result is not None else (0, 0)  # noqa: E731
         try:
             result = Runner.run_streamed(agent, user_text, context=ctx, max_turns=get_settings().ask_max_turns, session=session)
             async for ev in result.stream_events():
@@ -87,10 +89,12 @@ class SdkRunner:
         except InputGuardrailTripwireTriggered:
             yield "blocked", "input"
         except OutputGuardrailTripwireTriggered as exc:
+            yield "usage", spent()  # a refused draft still cost tokens
             info = getattr(getattr(exc.guardrail_result, "output", None), "output_info", None)
             log.info("ask: output guardrail tripped; untraced numbers: %s", getattr(info, "untraced", info))
             yield "blocked", "output"
         except MaxTurnsExceeded:  # a polite partial answer, not a crash
+            yield "usage", spent()
             yield "final", AskAnswer(text="I ran out of steps before finishing. Here is what I found so far; ask a narrower question to continue.", confidence="low")
 
 
@@ -188,7 +192,7 @@ class AskService:
                             rec.plan(val)
                             await out({"type": "chat.plan", "session_id": str(sid), "items": val})
                         elif kind == "usage":
-                            usage = val
+                            usage = (usage[0] + val[0], usage[1] + val[1])  # every attempt is billed, not just the last
                         elif kind == "final":
                             answer = val
                         elif kind == "blocked":
