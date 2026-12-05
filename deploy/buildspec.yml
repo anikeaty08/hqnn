@@ -1,0 +1,19 @@
+version: 0.2
+# Builds the three images and pushes them to ECR. Source: zip of the repo (git archive) in S3.
+env:
+  variables:
+    REG: "902284151052.dkr.ecr.ap-southeast-2.amazonaws.com"
+phases:
+  pre_build:
+    commands:
+      - aws ecr get-login-password --region ap-southeast-2 | docker login --username AWS --password-stdin $REG
+  build:
+    commands:
+      - docker build -t $REG/hqnn-api:latest --build-arg EXTRAS="chem,ai,ml" backend
+      - docker build -t $REG/hqnn-heavy:latest -f backend/Dockerfile.heavy backend
+      - docker build -t $REG/hqnn-retro:latest --build-arg EXTRAS="retro" backend
+  post_build:
+    commands:
+      - docker push $REG/hqnn-api:latest
+      - docker push $REG/hqnn-heavy:latest
+      - docker push $REG/hqnn-retro:latest
