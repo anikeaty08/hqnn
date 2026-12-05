@@ -3,7 +3,8 @@
 import React, { useEffect } from 'react';
 import Header from '../components/Header';
 import BrandHero from '../components/BrandHero';
-import { Statement, Approach } from '../components/Sections';
+import { Statement } from '../components/Sections';
+import { Approach } from '../components/Workflow';
 import Services from '../components/Services';
 import Footer from '../components/Footer';
 import Loader from '../components/Loader';
