@@ -3,10 +3,11 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
+import { SplitText } from 'gsap/SplitText';
 import { FlipChars, FlipText } from './fx';
 
 if (typeof window !== 'undefined') {
-  gsap.registerPlugin(ScrollTrigger);
+  gsap.registerPlugin(ScrollTrigger, SplitText);
 }
 
 // ── Sub-list: numbered feature cards inside each curtain panel ────────────
@@ -17,13 +18,19 @@ function SubList({ stage, index, dark = false, compact = false }) {
       {stage.cards.map((c, ci) => (
         <li
           key={c.title}
-          className={`group grid grid-cols-[3.2rem_1fr] gap-x-3 border-b ${
+          data-row
+          className={`group relative grid grid-cols-[3.2rem_1fr] gap-x-3 border-b transition-transform duration-500 ease-snap hover:translate-x-2 ${
             compact ? 'py-3' : 'py-5'
           } ${dark ? 'border-paper/10' : 'border-ink/15'}`}
         >
           <span className={`caption pt-1.5 text-[11px] ${dark ? 'text-paper/50' : 'text-taupe'}`}>
             0{index + 1}.{ci + 1}
           </span>
+          <span
+            data-rline
+            aria-hidden="true"
+            className={`pointer-events-none absolute -bottom-px left-0 h-px w-full origin-left ${dark ? 'bg-paper/60' : 'bg-ink/60'}`}
+          />
           <div>
             <h4
               className={`font-serif leading-tight ${
@@ -176,40 +183,95 @@ export default function Services() {
   const root = useRef(null);
 
   useLayoutEffect(() => {
-    const mm = gsap.matchMedia(root.current);
-    mm.add(PIN_MQ, () => {
-      const panels = gsap.utils.toArray('[data-curtain]', root.current);
-      gsap.set(panels.slice(1), { clipPath: 'inset(100% 0% 0% 0%)' });
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let dead = false;
+    let mm = null;
+    const splits = [];
 
-      const tl = gsap.timeline({
-        defaults: { ease: 'none' },
-        scrollTrigger: {
-          trigger: root.current,
-          pin: true,
-          start: 'top top',
-          end: () => `+=${window.innerHeight * (STAGES.length - 1)}`,
-          scrub: 0.8,
-        },
-      });
+    const build = () => {
+      if (dead) return;
+      mm = gsap.matchMedia(root.current);
 
-      // the first heading flips in as the section arrives; each later one as its panel wipes up
-      gsap.from(panels[0].querySelectorAll('[data-char]'), {
-        yPercent: 90, rotateX: -95, opacity: 0, transformOrigin: '50% 100%', duration: 1.3, ease: 'expo.out', stagger: 0.028,
-        scrollTrigger: { trigger: root.current, start: 'top 70%', once: true },
-      });
-      panels.slice(1).forEach((p, i) => {
-        tl.to(p, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1 }, i)
-          .from(p.querySelector('[data-curtain-inner]'), { yPercent: 18, duration: 1 }, i)
-          .from(p.querySelectorAll('[data-char]'), { yPercent: 90, rotateX: -95, opacity: 0, transformOrigin: '50% 100%', duration: 0.5, stagger: 0.02, ease: 'power3.out' }, i + 0.35)
-          .to(
-            panels[i].querySelector('[data-curtain-inner]'),
-            { scale: 0.92, opacity: 0.35, duration: 1 },
-            i
-          );
-      });
-    });
+      mm.add(PIN_MQ, () => {
+        const panels = gsap.utils.toArray('[data-curtain]', root.current);
+        const dots = gsap.utils.toArray('[data-rail-dot]', root.current);
+        const fill = root.current.querySelector('[data-rail-fill]');
+        const setActive = (i) => dots.forEach((d, k) => { d.dataset.on = k === i ? '1' : '0'; });
+        setActive(0);
+        gsap.set(panels.slice(1), { clipPath: 'inset(100% 0% 0% 0%)' });
 
-    return () => mm.revert();
+        // Body copy reveals line by line; feature rows start hidden with their rule undrawn.
+        const bodies = panels.map((p) => {
+          const el = p.querySelector('[data-curtain-body]');
+          const sp = SplitText.create(el, { type: 'lines', mask: 'lines' });
+          splits.push(sp);
+          return sp;
+        });
+        panels.forEach((p, i) => {
+          if (i === 0) return;
+          gsap.set(bodies[i].lines, { yPercent: 105 });
+          gsap.set(p.querySelectorAll('[data-row]'), { opacity: 0, y: 28 });
+          gsap.set(p.querySelectorAll('[data-rline]'), { scaleX: 0 });
+        });
+
+        const tl = gsap.timeline({
+          defaults: { ease: 'none' },
+          scrollTrigger: {
+            trigger: root.current,
+            pin: true,
+            start: 'top top',
+            end: () => `+=${window.innerHeight * (STAGES.length - 1)}`,
+            scrub: 0.8,
+            snap: { snapTo: 1 / (STAGES.length - 1), duration: { min: 0.25, max: 0.7 }, ease: 'power1.inOut', delay: 0.06 },
+          },
+        });
+
+        // The first panel plays once as the section arrives.
+        const first = panels[0];
+        gsap.from(first.querySelectorAll('[data-char]'), {
+          yPercent: 90, rotateX: -95, opacity: 0, transformOrigin: '50% 100%', duration: 1.3, ease: 'expo.out', stagger: 0.028,
+          scrollTrigger: { trigger: root.current, start: 'top 70%', once: true },
+        });
+        gsap.from(bodies[0].lines, { yPercent: 105, duration: 1, stagger: 0.09, ease: 'expo.out', scrollTrigger: { trigger: root.current, start: 'top 70%', once: true } });
+        gsap.from(first.querySelectorAll('[data-row]'), { opacity: 0, y: 28, duration: 0.9, stagger: 0.12, ease: 'expo.out', scrollTrigger: { trigger: root.current, start: 'top 60%', once: true } });
+        gsap.from(first.querySelectorAll('[data-rline]'), { scaleX: 0, duration: 1.1, stagger: 0.12, ease: 'power3.out', scrollTrigger: { trigger: root.current, start: 'top 60%', once: true } });
+
+        // Ghost numbers drift upward through the whole pin.
+        panels.forEach((p, i) => {
+          const ghost = p.querySelector('[data-ghost]');
+          if (ghost) tl.fromTo(ghost, { yPercent: 12 }, { yPercent: -12, duration: STAGES.length - 1 }, 0);
+          tl.addLabel(`p${i}`, i);
+        });
+
+        panels.slice(1).forEach((p, i) => {
+          const at = i;
+          tl.to(p, { clipPath: 'inset(0% 0% 0% 0%)', duration: 1 }, at)
+            .from(p.querySelector('[data-curtain-inner]'), { yPercent: 18, duration: 1 }, at)
+            .from(p.querySelectorAll('[data-char]'), { yPercent: 90, rotateX: -95, opacity: 0, transformOrigin: '50% 100%', duration: 0.5, stagger: 0.02, ease: 'power3.out' }, at + 0.35)
+            .to(bodies[i + 1].lines, { yPercent: 0, duration: 0.45, stagger: 0.06, ease: 'power3.out' }, at + 0.45)
+            .to(p.querySelectorAll('[data-row]'), { opacity: 1, y: 0, duration: 0.4, stagger: 0.1, ease: 'power3.out' }, at + 0.55)
+            .to(p.querySelectorAll('[data-rline]'), { scaleX: 1, duration: 0.5, stagger: 0.1, ease: 'power2.out' }, at + 0.6)
+            .to(panels[i].querySelector('[data-curtain-inner]'), { scale: 0.92, opacity: 0.35, duration: 1 }, at)
+            .call(() => setActive(i + 1), null, at + 0.5)
+            .call(() => setActive(i), null, at + 0.45);
+        });
+        tl.to(fill, { scaleY: 1, duration: STAGES.length - 1, ease: 'none' }, 0);
+
+        const clicks = dots.map((d, i) => {
+          const go = () => {
+            const st = tl.scrollTrigger;
+            window.scrollTo({ top: st.start + (st.end - st.start) * (i / (STAGES.length - 1)), behavior: 'smooth' });
+          };
+          d.addEventListener('click', go);
+          return () => d.removeEventListener('click', go);
+        });
+        return () => clicks.forEach((c) => c());
+      });
+    };
+
+    if (reduce) return undefined;
+    (document.fonts?.ready ?? Promise.resolve()).then(build);
+    return () => { dead = true; if (mm) mm.revert(); splits.forEach((sp) => sp.revert()); };
   }, []);
 
   return (
@@ -218,6 +280,24 @@ export default function Services() {
       ref={root}
       className="relative pin:h-[100svh] pin:overflow-hidden"
     >
+      {/* Progress rail (desktop pin only) */}
+      <div className="pointer-events-none absolute right-5 top-1/2 z-20 hidden -translate-y-1/2 pin:block">
+        <div className="relative flex flex-col items-center gap-5">
+          <span aria-hidden="true" className="absolute bottom-2 top-2 w-px bg-current opacity-25 mix-blend-difference" />
+          <span data-rail-fill aria-hidden="true" className="absolute bottom-2 top-2 w-px origin-top scale-y-0 bg-white mix-blend-difference" />
+          {STAGES.map((s, i) => (
+            <button
+              key={s.name}
+              type="button"
+              data-rail-dot
+              data-on={i === 0 ? '1' : '0'}
+              aria-label={`Go to ${s.name}`}
+              className="pointer-events-auto relative z-10 h-3 w-3 rounded-full bg-white mix-blend-difference transition-transform duration-500 data-[on='0']:scale-[0.55] data-[on='0']:opacity-60"
+            />
+          ))}
+        </div>
+      </div>
+
       {STAGES.map((s, i) => {
         const tone = CURTAIN_TONES[i % CURTAIN_TONES.length];
         return (
@@ -226,9 +306,16 @@ export default function Services() {
             data-curtain
             className={`relative py-20 sm:py-24 pin:absolute pin:inset-0 pin:py-0 ${tone.box}`}
           >
+            <span
+              data-ghost
+              aria-hidden="true"
+              className={`pointer-events-none absolute -bottom-10 right-4 select-none font-serif text-[clamp(12rem,26vw,24rem)] leading-none ${tone.dark ? 'text-paper/[0.05]' : 'text-ink/[0.05]'}`}
+            >
+              0{i + 1}
+            </span>
             <div
               data-curtain-inner
-              className="container-x grid gap-8 pin:h-full pin:content-center lg:grid-cols-12 lg:gap-10"
+              className="container-x relative grid gap-8 pin:h-full pin:content-center lg:grid-cols-12 lg:gap-10"
             >
               {/* Left: caption + big headline + body */}
               <div className="lg:col-span-6">
@@ -242,6 +329,7 @@ export default function Services() {
                   className="mt-6 font-serif text-[clamp(3rem,7vw,7rem)] leading-[0.95] tracking-[-0.02em]"
                 />
                 <p
+                  data-curtain-body
                   className={`mt-6 max-w-md text-[16px] leading-relaxed ${
                     tone.dark ? 'text-paper/70' : 'text-ink/70'
                   }`}
