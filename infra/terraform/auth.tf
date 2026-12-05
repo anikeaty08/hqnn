@@ -21,18 +21,18 @@ resource "aws_cognito_user_pool" "main" {
 
 # OAuth 2 with PKCE (no client secret for a browser app); the access token lives one hour.
 resource "aws_cognito_user_pool_client" "web" {
-  name                          = "hqnn-web"
-  user_pool_id                  = aws_cognito_user_pool.main.id
-  generate_secret               = false
-  allowed_oauth_flows           = ["code"]
+  name                                 = "hqnn-web"
+  user_pool_id                         = aws_cognito_user_pool.main.id
+  generate_secret                      = false
+  allowed_oauth_flows                  = ["code"]
   allowed_oauth_flows_user_pool_client = true
-  allowed_oauth_scopes          = ["openid", "email", "profile"]
-  callback_urls                 = ["https://${var.domain}/auth/callback"]
-  logout_urls                   = ["https://${var.domain}/"]
-  supported_identity_providers  = ["COGNITO"]
-  access_token_validity         = 1
-  id_token_validity             = 1
-  refresh_token_validity        = 30
+  allowed_oauth_scopes                 = ["openid", "email", "profile"]
+  callback_urls                        = ["https://${var.domain}/auth/callback"]
+  logout_urls                          = ["https://${var.domain}/"]
+  supported_identity_providers         = ["COGNITO"]
+  access_token_validity                = 1
+  id_token_validity                    = 1
+  refresh_token_validity               = 30
   token_validity_units {
     access_token  = "hours"
     id_token      = "hours"

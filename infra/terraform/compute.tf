@@ -150,6 +150,7 @@ locals {
     { name = "EMBEDDING_BACKEND", value = "bedrock" },
     { name = "OPENAI_AGENTS_DISABLE_TRACING", value = "1" },
     { name = "CACHE_URL", value = local.cache_url },
+    { name = "CORS_ORIGINS", value = jsonencode(var.web_domain == "" ? [] : ["https://${var.web_domain}"]) },
   ]
   db_url_secret = [
     { name = "DB_SECRET", valueFrom = aws_secretsmanager_secret.db.arn },

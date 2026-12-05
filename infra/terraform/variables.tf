@@ -101,3 +101,15 @@ variable "db_instance_class" {
   type    = string
   default = "db.t4g.medium"
 }
+
+variable "web_image" {
+  type        = string
+  default     = ""
+  description = "ECR image URI:tag for the Next.js frontend. Empty skips the web service."
+}
+
+variable "web_domain" {
+  type        = string
+  default     = ""
+  description = "Hostname the website is served on, e.g. drugs.supratik24.tech (must be covered by the ALB certificate)"
+}
