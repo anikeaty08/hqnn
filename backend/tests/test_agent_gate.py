@@ -125,3 +125,48 @@ async def test_the_agent_creates_the_built_in_constraint_sets_when_a_project_has
         assert named == "CNS-active"
         _, fallback = await actions._constraint_set(db, ctx, p.id, None, "no such set")
         assert fallback == "Oral drug"
+
+
+async def test_the_new_actions_are_gated_and_offered_only_in_normal_and_auto():
+    for tool in ("screen_molecules", "train_quantum_model", "write_report"):
+        assert tool in gate.ACTION_TOOLS and gate.decide("normal", tool, {}, []) == "ask" and gate.decide("auto", tool, {}, []) == "run"
+        assert gate.decide("plan", tool, {}, []) == "ask"
+
+
+async def test_train_quantum_model_always_uses_the_simulator(users, monkeypatch):
+    from app.core.db import session_scope
+    from app.services.projects import ProjectService
+    from app.services import quantum
+
+    seen = {}
+
+    async def fake_start(self, user_id, project_id, cfg, sweep=None):
+        seen["cfg"] = cfg
+        return type("R", (), {"id": uuid.uuid4()})(), type("J", (), {"id": uuid.uuid4()})()
+
+    monkeypatch.setattr(quantum.QuantumService, "start", fake_start)
+    async with session_scope() as db:
+        p = await ProjectService(db).create(users["alice"], "P")
+    ctx = AppContext(users["alice"], p.id, agent_mode="auto")
+    res = await actions.train_quantum_model(ctx, "logS", qubits=99, layers=99, epochs=9999)
+    assert res["status"] == "started" and res["job_id"]
+    cfg = seen["cfg"]
+    assert cfg.backend == "simulator" and cfg.qubits == 12 and cfg.layers == 16 and cfg.epochs == 300  # clamped; never real hardware
+
+
+async def test_write_report_saves_a_pdf_to_the_project(users):
+    from app.core.db import session_scope
+    from app.models.support import Report
+    from app.services.projects import ProjectService
+    from sqlalchemy import select
+
+    async with session_scope() as db:
+        p = await ProjectService(db).create(users["alice"], "P")
+    ctx = AppContext(users["alice"], p.id, agent_mode="auto")
+    res = await actions.write_report(ctx, "Aspirin analogues", "Looked at five analogues.", [{"summary": "Fosfosal logS -1.39", "tool": "predict", "facts": {"logS": "-1.39"}}])
+    assert res["status"] == "done"
+    async with session_scope() as db:
+        rep = (await db.execute(select(Report).where(Report.project_id == p.id))).scalar_one()
+    assert rep.title == "Aspirin analogues" and rep.pdf_s3_uri and rep.content["findings"][0]["facts"] == {"logS": "-1.39"}
+    with pytest.raises(Exception):
+        await actions.write_report(ctx, "Empty", "", [])

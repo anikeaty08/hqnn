@@ -240,7 +240,15 @@ class AskService:
                 ctx.tool_results = ctx.tool_results  # keep what tools returned; the retry may use it
                 continue
             if answer is not None:
-                if guardrails.looks_like_plan(answer.text) and attempt < 2:
+                if ctx.agent_mode == "plan" and not ctx.plan and attempt < 2:  # plan mode owes a task list: no list, no answer
+                    log.info("ask: plan mode answered without a task list; retrying")
+                    ctx.extra_instructions += "\n\nYou have not written the task list. Call update_plan now with every step pending, then give your short answer."
+                    ctx.force_tool = True
+                    rec.reset("plan")
+                    await out({"type": "chat.reset", "session_id": str(sid), "reason": "plan"})
+                    answer = None
+                    continue
+                if ctx.agent_mode != "plan" and guardrails.looks_like_plan(answer.text) and attempt < 2:
                     log.info("ask: model returned a plan instead of an answer; retrying")
                     ctx.extra_instructions += "\n\n" + guardrails.PLAN_RETRY
                     ctx.force_tool = True

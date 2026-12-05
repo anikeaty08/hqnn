@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 
 AGENT_MODES = ("normal", "plan", "auto")
-ACTION_TOOLS = frozenset({"generate_candidates", "dock_molecules", "save_to_project"})
+ACTION_TOOLS = frozenset({"generate_candidates", "dock_molecules", "save_to_project", "screen_molecules", "train_quantum_model", "write_report"})
 
 
 def fingerprint(tool: str, args: dict) -> str:

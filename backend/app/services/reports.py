@@ -18,9 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clients.storage import Storage, get_storage
 from app.core.deps import require_project
 from app.core.errors import NotFound
-from app.models.ai import AgentRun, AgentStep
 from app.models.core import Molecule
-from app.models.ml import MLModel
 from app.models.support import Report
 from app.services import audit
 
@@ -29,29 +27,6 @@ DISCLAIMER = "Predictions are screening aids, not clinical evidence."
 
 def _model_version_label(version: str | None) -> str:
     return version or "n/a (RDKit-computed values only)"
-
-
-async def build_agent_content(db: AsyncSession, run: AgentRun) -> dict[str, Any]:
-    steps = (await db.execute(select(AgentStep).where(AgentStep.agent_run_id == run.id).order_by(AgentStep.step_no))).scalars().all()
-    prod = (await db.execute(select(MLModel).where(MLModel.status == "production").limit(1))).scalar_one_or_none()
-    findings: list[dict] = []
-    for s in steps:
-        if s.status != "done" or not s.result_ref:
-            continue
-        res = s.result_ref.get("result", s.result_ref)
-        facts = {k: v for k, v in res.items() if isinstance(v, (int, float, str, bool)) and k not in ("job_id",)} if isinstance(res, dict) else {}
-        for k in ("n_screened", "n_passed", "n_candidates", "best_score", "n_evaluated", "n_passed_hard", "n_docked"):
-            if k in (res or {}):
-                facts[k] = res[k]
-        if facts:
-            findings.append({"step": s.step_no, "tool": s.tool, "summary": s.summary, "facts": facts, "model_version": _model_version_label(prod.version if prod else None)})
-    plan = [{"step": s.step_no, "tool": s.tool, "summary": s.summary, "status": s.status, "est_cents": s.est_cents, "actual_cents": s.actual_cents,
-             "approved_by": str(s.approved_by) if s.approved_by else None, "approved_at": s.approved_at.isoformat() if s.approved_at else None} for s in steps]  # fmt: skip
-    done, skipped, failed = (sum(1 for s in steps if s.status == st) for st in ("done", "skipped", "failed"))
-    narrative = (f"Goal: {run.goal}. The campaign ran the '{run.playbook}' playbook: {done} step(s) completed, {skipped} skipped, {failed} failed, "
-                 f"spending {run.spent_cents / 100:.2f} of a {run.budget_cents / 100:.2f} budget (USD).")  # fmt: skip
-    return {"title": f"Research report: {run.goal[:80]}", "goal": run.goal, "playbook": run.playbook, "narrative": narrative, "plan_as_run": plan, "findings": findings,
-            "budget_cents": run.budget_cents, "spent_cents": run.spent_cents, "model_version": _model_version_label(prod.version if prod else None), "disclaimer": DISCLAIMER}  # fmt: skip
 
 
 def render_pdf(content: dict[str, Any]) -> bytes:
@@ -89,15 +64,19 @@ class ReportService:
     def __init__(self, db: AsyncSession, storage: Storage | None = None):
         self.db, self.storage = db, storage or get_storage()
 
-    async def write_agent_report(self, run: AgentRun) -> uuid.UUID:
-        content = await build_agent_content(self.db, run)
-        rep = Report(project_id=run.project_id, created_by=run.user_id, agent_run_id=run.id, title=content["title"], content=content)
+    async def chat_report(self, user_id: uuid.UUID, project_id: uuid.UUID, title: str, summary: str, findings: list[dict]) -> Report:
+        """A report the agent wrote from what it found in the conversation: the same PDF as the others, saved to the project."""
+        await require_project(self.db, user_id, project_id, "editor")
+        rows = [{"step": i + 1, "tool": str(f.get("tool") or "finding")[:40], "summary": str(f.get("summary") or "")[:300],
+                 "facts": {str(k)[:40]: str(v)[:120] for k, v in list((f.get("facts") or {}).items())[:12]}, "model_version": str(f.get("source") or "see the chat")[:60]}
+                for i, f in enumerate(findings[:60])]  # fmt: skip
+        content = {"title": title.strip()[:200] or "Research report", "narrative": summary.strip()[:6000], "plan_as_run": [], "findings": rows, "disclaimer": DISCLAIMER}
+        rep = Report(project_id=project_id, created_by=user_id, title=content["title"], content=content)
         self.db.add(rep)
         await self.db.flush()
-        key = f"reports/{run.project_id}/{rep.id}.pdf"
-        rep.pdf_s3_uri = await self.storage.put(key, render_pdf(content), "application/pdf")
-        await audit.record(self.db, run.user_id, "report", rep.id, "create", actor_kind="agent")  # actor_id is a users FK; the run id is not a user
-        return rep.id
+        rep.pdf_s3_uri = await self.storage.put(f"reports/{project_id}/{rep.id}.pdf", render_pdf(content), "application/pdf")
+        await audit.record(self.db, user_id, "report", rep.id, "create", actor_kind="agent")
+        return rep
 
     async def molecule_report(self, user_id: uuid.UUID, project_id: uuid.UUID, molecule_id: uuid.UUID, report_dict: dict) -> Report:
         await require_project(self.db, user_id, project_id, "editor")

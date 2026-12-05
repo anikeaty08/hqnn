@@ -9,6 +9,7 @@ import time
 from typing import Optional
 
 from agents import RunContextWrapper, function_tool
+from pydantic import BaseModel
 
 from app.agents import actions, gate
 from app.agents.context import AppContext
@@ -16,7 +17,8 @@ from app.agents.steps import arg_summary, result_summary
 from app.agents.tool_impl import _short
 from app.core.errors import AppError
 
-TITLES = {"generate_candidates": "Generate candidate molecules", "dock_molecules": "Dock molecules", "save_to_project": "Save molecules to the project"}
+TITLES = {"generate_candidates": "Generate candidate molecules", "dock_molecules": "Dock molecules", "save_to_project": "Save molecules to the project",
+          "screen_molecules": "Screen molecules against constraints", "train_quantum_model": "Train a quantum model", "write_report": "Write a PDF report"}
 
 
 def _dump(res: dict) -> str:
@@ -85,6 +87,57 @@ async def save_to_project(ctx: RunContextWrapper[AppContext], smiles: list[str],
     return _dump(await act_call(ctx.context, "save_to_project", {"smiles": smiles, "stage": stage}))
 
 
+class Finding(BaseModel):
+    summary: str
+    tool: Optional[str] = None
+    facts: Optional[list[str]] = None  # short "name: value" strings
+    source: Optional[str] = None
+
+
+def _finding(f: "Finding") -> dict:
+    facts = {}
+    for item in f.facts or []:
+        k, _, v = item.partition(":")
+        facts[k.strip() or "value"] = v.strip() if v else k.strip()
+    return {"summary": f.summary, "tool": f.tool, "facts": facts, "source": f.source}
+
+
+@function_tool
+async def screen_molecules(ctx: RunContextWrapper[AppContext], smiles: list[str], constraints: Optional[str] = None) -> str:
+    """Screen a short list of molecules (up to 100) against a constraint set now, and save them to the project as screened. Use the Batch Screening page for big libraries.
+
+    Args:
+        smiles: SMILES of the molecules to screen.
+        constraints: Constraint set name: "Oral drug" (default), "Drug-like", "CNS-active", or one of the project's own.
+    """
+    return _dump(await act_call(ctx.context, "screen_molecules", {"smiles": smiles, "constraints": constraints}))
+
+
+@function_tool
+async def train_quantum_model(ctx: RunContextWrapper[AppContext], property_key: str, qubits: int = 4, layers: int = 2, epochs: int = 20) -> str:
+    """Train a quantum model (on a simulator) and a classical baseline for one property, side by side. Returns a job id at once.
+
+    Args:
+        property_key: The property to learn, e.g. "logS" or "herg"; ask the user if unsure.
+        qubits: Circuit width (1-12).
+        layers: Circuit depth (1-16).
+        epochs: Training epochs (1-300).
+    """
+    return _dump(await act_call(ctx.context, "train_quantum_model", {"property_key": property_key, "qubits": qubits, "layers": layers, "epochs": epochs}))
+
+
+@function_tool
+async def write_report(ctx: RunContextWrapper[AppContext], title: str, summary: str, findings: list[Finding]) -> str:
+    """Write a PDF report of what this conversation found, saved to the project. Use only numbers and facts that tool results in this conversation gave.
+
+    Args:
+        title: Report title.
+        summary: A short narrative of the goal and the outcome.
+        findings: One entry per result worth recording: a one-line summary, the tool it came from, and key facts as short strings.
+    """
+    return _dump(await act_call(ctx.context, "write_report", {"title": title, "summary": summary, "findings": [_finding(f) for f in findings]}))
+
+
 async def ask(c: AppContext, question: str, options: list[str]) -> dict:
     opts = [o.strip()[:140] for o in options if o and o.strip()][:4]
     if len(opts) < 2:
@@ -107,4 +160,4 @@ async def ask_user(ctx: RunContextWrapper[AppContext], question: str, options: l
 
 
 ASK_TOOLS = [ask_user]
-ACTION_TOOLS = [generate_candidates, dock_molecules, save_to_project]
+ACTION_TOOLS = [generate_candidates, dock_molecules, save_to_project, screen_molecules, train_quantum_model, write_report]

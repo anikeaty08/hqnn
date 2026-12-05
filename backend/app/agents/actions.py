@@ -114,4 +114,50 @@ async def save_to_project(ctx: AppContext, smiles: list[str], stage: str = "shor
         return {"status": "done", "saved": len(ids), "stage": stage}
 
 
-ACTIONS = {"generate_candidates": generate_candidates, "dock_molecules": dock_molecules, "save_to_project": save_to_project}
+async def screen_molecules(ctx: AppContext, smiles: list[str], constraints: str | None = None) -> dict:
+    """Screen a short list of molecules against a constraint set right now (up to 100). Larger libraries use the Batch Screening page."""
+    from app.services.screening import ScreeningService
+
+    pid = _project(ctx)
+    smiles = [s.strip() for s in (smiles or []) if s and s.strip()][:100]
+    if not smiles:
+        raise Invalid("give the molecules to screen (SMILES)")
+    async with session_scope() as db:
+        await require_project(db, ctx.user_id, pid, "editor")
+        cs, cs_name = await _constraint_set(db, ctx, pid, None, constraints)
+        rows = await ScreeningService(db).screen_chunk(ctx.user_id, pid, smiles, [None] * len(smiles), cs, None)
+    keep = ("mol_weight", "logp", "tpsa", "qed_exact", "sa_score")
+    out = [{"smiles": r.smiles, "passed": r.passed_hard, "failed_rules": r.failed_rules, "score": None if r.soft_score is None else round(r.soft_score, 3),
+            "values": {k: round(r.values[k], 2) for k in keep if k in r.values}} for r in rows]
+    return {"status": "done", "constraints": cs_name, "screened": len(out), "passed": sum(1 for r in out if r["passed"]), "molecules": out,
+            "note": "screened molecules are now in the project at the 'screened' stage"}
+
+
+async def train_quantum_model(ctx: AppContext, property_key: str, qubits: int = 4, layers: int = 2, epochs: int = 20) -> dict:
+    """Train a quantum model (simulated) and its classical baseline for one property. Returns a job id at once."""
+    from app.services.quantum import LabConfig, QuantumService
+
+    pid = _project(ctx)
+    cfg = LabConfig(property_key=property_key, qubits=max(1, min(int(qubits), 12)), layers=max(1, min(int(layers), 16)), epochs=max(1, min(int(epochs), 300)), backend="simulator")
+    async with session_scope() as db:
+        await require_project(db, ctx.user_id, pid, "editor")
+        run, job = await QuantumService(db).start(ctx.user_id, pid, cfg)
+        return {"status": "started", "job_id": str(job.id), "run_id": str(run.id), "what": f"training a {cfg.qubits}-qubit model for {property_key}",
+                "next": "tell the user it started and that you will compare the quantum and classical results when it finishes"}
+
+
+async def write_report(ctx: AppContext, title: str, summary: str, findings: list[dict]) -> dict:
+    """Write a PDF report of what this conversation found, saved to the project."""
+    from app.services.reports import ReportService
+
+    pid = _project(ctx)
+    if not summary.strip() and not findings:
+        raise Invalid("a report needs a summary or findings")
+    async with session_scope() as db:
+        await require_project(db, ctx.user_id, pid, "editor")
+        rep = await ReportService(db).chat_report(ctx.user_id, pid, title, summary, findings)
+        return {"status": "done", "report_id": str(rep.id), "title": rep.title, "where": "saved to the project; open it from the Reports list or the project's Activity"}
+
+
+ACTIONS = {"generate_candidates": generate_candidates, "dock_molecules": dock_molecules, "save_to_project": save_to_project,
+           "screen_molecules": screen_molecules, "train_quantum_model": train_quantum_model, "write_report": write_report}

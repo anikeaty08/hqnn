@@ -21,12 +21,12 @@ const AGENTS = [
   },
   {
     key: 'discovery',
-    name: 'Agentic Discovery',
-    lead: 'Turns a research goal into a tracked campaign.',
+    name: 'Agent mode',
+    lead: 'Turns a goal into a task list and works through it with you.',
     rows: [
-      ['Lives', 'Its own section, with a live plan'],
-      ['Runs for', 'Minutes to hours, even with the tab closed'],
-      ['Can do', 'Reads, plus starts real jobs'],
+      ['Lives', 'The same chat, one switch away'],
+      ['Runs for', 'As long as the chat is open'],
+      ['Can do', 'Reads, plus generate, dock, screen, train and write a report'],
       ['Kept safe by', 'Permission modes: ask first, plan first, or auto'],
     ],
   },
@@ -45,7 +45,7 @@ const CAPABILITIES = [
   { icon: 'analysis', title: 'Result analysis', body: 'Explains patterns, compares candidates and summarises experiments.' },
   { icon: 'search', title: 'Cited search', body: 'Literature retrieval over PubMed abstracts plus web search, every claim cited.' },
   { icon: 'memory', title: 'Long-term memory', body: 'Facts about your work are recalled across threads.' },
-  { icon: 'tracker', title: 'Workflow tracking', body: 'Discovery shows its plan as a live checklist as results arrive.' },
+  { icon: 'tracker', title: 'Workflow tracking', body: 'The agent keeps a live task list as results arrive.' },
   { icon: 'gate', title: 'Approval gates', body: 'Anything slow or paid stops and asks before it runs.' },
   { icon: 'report', title: 'Research reports', body: 'Every number in the report links to the step that produced it.' },
 ];
@@ -291,7 +291,7 @@ export default function Intelligence() {
             <FlipChars as="h2" text="Two agents. One set of real tools." onScroll className="mt-6 max-w-[15ch] font-serif text-[clamp(2.6rem,5vw,4.6rem)] leading-[1.02] tracking-[-0.02em]" />
           </div>
           <Reveal as="p" delay={100} className="max-w-md leading-relaxed text-ink/70 lg:col-span-5">
-            The AI is not a chat box on every page. Ask AI answers about what you are looking at; Agentic Discovery runs whole campaigns, and asks before it spends.
+            The AI is not a chat box on every page. Ask AI answers about what you are looking at; Agent mode works through a task list, and asks before it acts.
           </Reveal>
         </div>
 
