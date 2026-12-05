@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { TERMINAL, useAction, useJob } from '../../lib/hooks';
-import { cents, date, errorText, short } from '../../lib/format';
-import { Btn, Empty, ErrorNote, Json, Panel, Progress, Status, useToast } from './kit';
+import { date, errorText, short } from '../../lib/format';
+import { Btn, Empty, ErrorNote, Panel, Progress, Status, useToast } from './kit';
+import { JobResult } from './JobResult';
 import { useWorkspace } from './workspace';
 
 /** Renders children with the active project, or a prompt to create one. */
@@ -26,6 +27,16 @@ export function WithProject({ children, purpose = 'use this tool' }) {
 
 export function canEdit(project) {
   return project && (project.role === 'owner' || project.role === 'editor');
+}
+
+/** Says what a job is waiting for once it has sat for a while, so it never looks frozen. */
+function JobWait({ job }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);
+  const age = (now - new Date(job.created_at).getTime()) / 1000;
+  if (job.status === 'queued') return <p className="text-[13.5px] text-taupe">{age > 45 ? 'Waiting for a worker to start. This can take a couple of minutes.' : 'Queued.'}</p>;
+  if (job.status === 'running') return <p className="text-[13.5px] text-taupe">Running{job.progress_pct ? ` · ${Math.round(job.progress_pct)}%` : ''}</p>;
+  return null;
 }
 
 /** A job's live status: progress, result or error, with cancel and retry. */
@@ -68,42 +79,21 @@ export function JobCard({ jobId, title = 'Job', onDone, showResult = true, compa
       {j && (
         <div className="space-y-4">
           {running && <Progress value={j.progress_pct} />}
+          {running && <JobWait job={j} />}
           {j.status === 'awaiting_approval' && <p className="text-[14px] text-taupe">Waiting for an explicit approval before it can run.</p>}
-          {j.status === 'parked' && <p className="text-[14px] text-taupe">Parked: it will resume when capacity or budget allows.</p>}
+          {j.status === 'parked' && <p className="text-[14px] text-taupe">Paused: it will resume by itself.</p>}
           {!compact && (
-            <dl className="grid grid-cols-2 gap-3 text-[13px] sm:grid-cols-4">
+            <dl className="grid grid-cols-3 gap-3 text-[13px]">
               <div><dt className="caption text-[9px] text-taupe">Queue</dt><dd className="mt-1 font-mono">{j.queue}</dd></div>
               <div><dt className="caption text-[9px] text-taupe">Attempts</dt><dd className="mt-1 font-mono">{j.attempts}</dd></div>
-              <div><dt className="caption text-[9px] text-taupe">Estimate</dt><dd className="mt-1 font-mono">{cents(j.est_cents)}</dd></div>
               <div><dt className="caption text-[9px] text-taupe">Created</dt><dd className="mt-1 font-mono">{date(j.created_at)}</dd></div>
             </dl>
           )}
           {j.error && <ErrorNote error={{ message: typeof j.error === 'string' ? j.error : JSON.stringify(j.error) }} />}
-          {showResult && j.result && <Json value={j.result} />}
+          {showResult && j.result && <JobResult kind={j.kind} result={j.result} />}
         </div>
       )}
     </Panel>
-  );
-}
-
-/** Pre-run cost shown before any job is confirmed (GET /jobs/estimate). */
-export function Estimate({ kind, params }) {
-  const [value, setValue] = useState(null);
-  const key = JSON.stringify(params);
-  useEffect(() => {
-    let alive = true;
-    api('/jobs/estimate', { query: { kind, ...params } })
-      .then((r) => alive && setValue(r.est_cents))
-      .catch(() => alive && setValue(null));
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, key]);
-  return (
-    <span className="inline-flex items-center gap-2 rounded-full border border-ink/15 px-3 py-1 font-mono text-[11px] text-taupe">
-      Estimated cost <strong className="font-medium text-ink">{value === null ? '…' : cents(value)}</strong>
-    </span>
   );
 }
 

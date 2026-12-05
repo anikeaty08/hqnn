@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useApi } from '../../../lib/hooks';
 import { realtime } from '../../../lib/realtime';
-import { ago, cents, short } from '../../../lib/format';
+import { ago, short } from '../../../lib/format';
 import { Btn, ErrorNote, Loading, PageHeader, Panel, Segmented, Status, Table } from '../../../components/app/kit';
 import { JobCard } from '../../../components/app/common';
 import { useWorkspace } from '../../../components/app/workspace';
@@ -46,7 +46,6 @@ function JobsInner() {
               { key: 'queue', label: 'Queue', render: (j) => <span className="font-mono text-[12px]">{j.queue}</span> },
               { key: 'status', label: 'Status', render: (j) => <Status value={j.status} /> },
               { key: 'p', label: 'Progress', render: (j) => <span className="font-mono text-[12px]">{Math.round(j.progress_pct || 0)}%</span> },
-              { key: 'est', label: 'Est.', align: 'right', render: (j) => <span className="font-mono text-[12px]">{cents(j.est_cents)}</span> },
               { key: 'at', label: 'Created', align: 'right', render: (j) => <span className="text-[13px] text-taupe">{ago(j.created_at)}</span> },
             ]}
           />

@@ -8,7 +8,7 @@ import { useAction, useApi } from '../../../lib/hooks';
 import { num, pct, short } from '../../../lib/format';
 import { Badge, Btn, Empty, ErrorNote, Field, Input, Json, Loading, Notice, PageHeader, Panel, Segmented, Select, Stagger, Table, Tabs, Toggle, useToast } from '../../../components/app/kit';
 import Molecule2D from '../../../components/app/Molecule2D';
-import { Estimate, JobCard, WithProject, canEdit } from '../../../components/app/common';
+import { JobCard, WithProject, canEdit } from '../../../components/app/common';
 
 function Funnel({ stages }) {
   if (!stages?.length) return null;
@@ -125,7 +125,6 @@ function Generate({ project }) {
             </div>
             <ErrorNote error={state.error} />
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink/10 pt-4">
-              <Estimate kind="generation" params={{ count: f.count, rounds: f.rounds }} />
               <Btn type="submit" loading={state.loading} disabled={!editable || !f.cs}>Start generation</Btn>
             </div>
           </form>

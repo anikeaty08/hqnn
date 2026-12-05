@@ -125,7 +125,7 @@ function Config({ projectId, editable }) {
       <Confirm
         open={confirm}
         title={hardware ? 'Request a real-hardware run?' : 'Run this experiment?'}
-        body={hardware ? 'This trains on quantum hardware and costs money. The run waits for your explicit approval before anything is sent.' : 'This trains the quantum model and its classical baseline together.'}
+        body={hardware ? 'This trains on quantum hardware. The run waits for your explicit approval before anything is sent.' : 'This trains the quantum model and its classical baseline together.'}
         confirmLabel={hardware ? 'Create run' : 'Run experiment'}
         loading={startState.loading}
         error={startState.error}

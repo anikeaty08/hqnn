@@ -7,7 +7,7 @@ import { useAction, useApi, useJob, TERMINAL } from '../../../lib/hooks';
 import { num, short } from '../../../lib/format';
 import { Badge, Btn, Empty, ErrorNote, Field, Input, Json, KV, Loading, Notice, PageHeader, Panel, Segmented, Select, Table, Tabs, Toggle, useToast } from '../../../components/app/kit';
 import Molecule2D from '../../../components/app/Molecule2D';
-import { Estimate, JobCard, WithProject, canEdit } from '../../../components/app/common';
+import { JobCard, WithProject, canEdit } from '../../../components/app/common';
 
 function DockResult({ runId, onReady }) {
   const toast = useToast();
@@ -68,7 +68,7 @@ function Dock({ project, onRender }) {
           <Field label="PDB ID" hint="Overrides the target’s first structure."><Input mono value={pdb} onChange={(e) => setPdb(e.target.value.toUpperCase())} placeholder="4IVT" maxLength={4} /></Field>
           <Field label={`Exhaustiveness · ${ex}`}><input type="range" min="1" max="32" value={ex} onChange={(e) => setEx(e.target.value)} className="w-full accent-ink" /></Field>
           <ErrorNote error={state.error} />
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink/10 pt-4"><Estimate kind="docking" params={{ n_ligands: picked.length || 1 }} /><Btn type="submit" loading={state.loading} disabled={!canEdit(project) || !picked.length || (!pdb && !target)}>Start docking</Btn></div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink/10 pt-4"><Btn type="submit" loading={state.loading} disabled={!canEdit(project) || !picked.length || (!pdb && !target)}>Start docking</Btn></div>
         </form>
       </Panel>
       {out && (

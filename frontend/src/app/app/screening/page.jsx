@@ -6,7 +6,7 @@ import { api, assetUrl, download } from '../../../lib/api';
 import { useAction, useApi, useJob } from '../../../lib/hooks';
 import { num, short } from '../../../lib/format';
 import { Badge, Btn, Empty, ErrorNote, Field, Input, KV, Loading, Notice, PageHeader, Panel, Select, Table, Toggle, cx, useToast } from '../../../components/app/kit';
-import { Estimate, JobCard, WithProject, canEdit } from '../../../components/app/common';
+import { JobCard, WithProject, canEdit } from '../../../components/app/common';
 
 const STEPS = ['Upload', 'Validate', 'Screen', 'Results'];
 
@@ -152,7 +152,6 @@ function Screening({ project }) {
           </div>
           <ErrorNote error={cState.error} />
           <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-ink/10 pt-5">
-            <Estimate kind="batch_screen" params={{ n_molecules: valid }} />
             <div className="flex gap-2"><Btn variant="ghost" onClick={reset}>Start over</Btn><Btn loading={cState.loading} onClick={confirm} disabled={!valid}>Screen {valid ? valid.toLocaleString() : ''} molecules</Btn></div>
           </div>
         </Panel>

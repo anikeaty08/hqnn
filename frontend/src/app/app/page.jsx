@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useApi } from '../../lib/hooks';
-import { ago, cents, short } from '../../lib/format';
+import { ago, short } from '../../lib/format';
 import { Badge, Btn, Empty, ErrorNote, Loading, PageHeader, Panel, Stagger, Status, Table } from '../../components/app/kit';
 import { Icon } from '../../components/app/icons';
 import { useWorkspace } from '../../components/app/workspace';
@@ -68,7 +68,6 @@ export default function Overview() {
                 { key: 'kind', label: 'Job', render: (j) => <span className="capitalize">{j.kind.replace(/_/g, ' ')}</span> },
                 { key: 'id', label: 'ID', render: (j) => <span className="font-mono text-[12px] text-taupe">{short(j.id)}</span> },
                 { key: 'status', label: 'Status', render: (j) => <Status value={j.status} /> },
-                { key: 'est', label: 'Est.', align: 'right', render: (j) => <span className="font-mono text-[12px]">{cents(j.est_cents)}</span> },
                 { key: 'when', label: 'Created', align: 'right', render: (j) => <span className="text-[13px] text-taupe">{ago(j.created_at)}</span> },
               ]}
             />
