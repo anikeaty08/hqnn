@@ -7,6 +7,7 @@ import { Icon } from '../app/icons';
 import { Markdown } from '../app/Markdown';
 import { RunDetails } from './RunDetails';
 import { Thinking } from './Thinking';
+import { TaskList } from './TaskList';
 
 function IconBtn({ label: l, onClick, children }) {
   return <button type="button" aria-label={l} title={l} onClick={onClick} className="rounded-md p-1.5 text-taupe transition-colors hover:bg-sand hover:text-ink">{children}</button>;
@@ -71,7 +72,8 @@ export function AssistantMessage({ m, live }) {
   }, [m.id, live]);
   return (
     <div ref={ref} className="group">
-      <Thinking steps={m.steps} live={live} ms={m.thought_ms} />
+      <TaskList items={(m.steps || []).filter((s) => s.kind === 'plan').pop()?.items} />
+      <Thinking steps={(m.steps || []).filter((s) => s.kind !== 'plan')} live={live} ms={m.thought_ms} />
       {(m.content || !live) && <Markdown>{m.content}</Markdown>}
       {!live && m.content && (
         <div className="mt-1.5 flex gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">

@@ -29,10 +29,16 @@ export function HistoryPanel({ onNavigate }) {
       <section>
         <p className="caption mb-2 px-1 text-[10px] text-taupe">Chats</p>
         <ul className="space-y-1">
-          {loose.map((c) => <ChatItem key={c.id} c={c} active={c.id === sid} onNavigate={onNavigate} />)}
-          {sessions.data && loose.length === 0 && <li className="px-1 text-[13px] text-taupe">Chats outside a project appear here.</li>}
+          {loose.filter((c) => !c.agent_mode).map((c) => <ChatItem key={c.id} c={c} active={c.id === sid} onNavigate={onNavigate} />)}
+          {sessions.data && loose.every((c) => c.agent_mode) && <li className="px-1 text-[13px] text-taupe">Chats outside a project appear here.</li>}
         </ul>
       </section>
+      {loose.some((c) => c.agent_mode) && (
+        <section>
+          <p className="caption mb-2 px-1 text-[10px] text-taupe">Agent sessions</p>
+          <ul className="space-y-1">{loose.filter((c) => c.agent_mode).map((c) => <ChatItem key={c.id} c={c} active={c.id === sid} onNavigate={onNavigate} />)}</ul>
+        </section>
+      )}
       <p className="px-1 text-[12px] leading-snug text-taupe">
         Memory: <Link href="/app/settings#memory" className="text-ink underline decoration-ink/25 underline-offset-2 hover:decoration-ink">manage what it remembers</Link>
       </p>
@@ -58,7 +64,9 @@ function ProjectGroup({ p, chats, startOpen, onNavigate }) {
       </div>
       {open && (
         <ul className="mb-1 ml-[22px] space-y-0.5 border-l border-ink/10 pl-2">
-          {chats.map((c) => <ChatItem key={c.id} c={c} active={c.id === sid} compact onNavigate={onNavigate} />)}
+          {chats.filter((c) => !c.agent_mode).map((c) => <ChatItem key={c.id} c={c} active={c.id === sid} compact onNavigate={onNavigate} />)}
+          {chats.some((c) => c.agent_mode) && <li className="caption px-2 pb-0.5 pt-2 text-[9.5px] text-taupe">Agent</li>}
+          {chats.filter((c) => c.agent_mode).map((c) => <ChatItem key={c.id} c={c} active={c.id === sid} compact onNavigate={onNavigate} />)}
           {chats.length === 0 && <li className="px-2 py-1.5 text-[12.5px] text-taupe">No chats yet.</li>}
           <li><Link href={`/app/projects/${p.id}?tab=assistant`} className="block px-2 py-1 text-[12px] text-taupe hover:text-ink">Instructions & knowledge →</Link></li>
         </ul>
@@ -99,7 +107,6 @@ function ChatItem({ c, active, compact, onNavigate }) {
           {chats[c.id]?.busy && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-ink" title="Answering" />}
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="block min-w-0 truncate text-[13.5px]">{c.title}</span>
-            {c.agent_mode && <span className="shrink-0 rounded-full border border-ink/20 px-1.5 py-px font-mono text-[9.5px] uppercase tracking-wide text-taupe" title={`Agent · ${c.agent_mode}`}>Agent</span>}
           </span>
         </span>
         {!compact && <span className="mt-0.5 flex items-center gap-2 font-mono text-[10.5px] text-taupe">{ago(c.last_at)}{c.subject_kind && <><span>·</span>{label(c.subject_kind)}</>}</span>}

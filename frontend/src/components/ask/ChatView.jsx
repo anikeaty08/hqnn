@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { label } from '../../lib/format';
 import { ErrorNote, cx } from '../app/kit';
 import { Icon } from '../app/icons';
+import { JobCard } from '../app/common';
 import { useAsk } from './AskContext';
 import { SUGGESTIONS } from './constants';
 import { AssistantMessage, UserMessage } from './Messages';
@@ -16,30 +17,81 @@ const MODES = [
   { id: 'auto', name: 'Auto', hint: 'Runs without asking.' },
 ];
 
-/** Chat | Agent, and under Agent the three permission modes (like Claude Code's). */
-function ModeBar() {
-  const { mode, setMode, chat } = useAsk();
-  const on = !!mode;
-  const lock = chat.busy;
+/** Chosen once, on a new chat: a plain chat or the agent. After the first message it is fixed and only the permission mode can change. */
+function TypeChoice() {
+  const { mode, setMode } = useAsk();
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-      <div role="tablist" aria-label="Assistant type" className="inline-flex rounded-full border border-ink/15 bg-card p-0.5 text-[12.5px]">
-        {[['Chat', false], ['Agent', true]].map(([n, isAgent]) => (
-          <button key={n} type="button" role="tab" aria-selected={on === isAgent} disabled={lock} onClick={() => setMode(isAgent ? (mode || 'normal') : null)}
-            className={cx('rounded-full px-3.5 py-1 transition-colors disabled:opacity-50', on === isAgent ? 'bg-ink text-paper' : 'text-taupe hover:text-ink')}>{n}</button>
+    <div role="tablist" aria-label="Assistant type" className="mb-2 inline-flex rounded-full border border-ink/15 bg-card p-0.5 text-[12.5px]">
+      {[['Chat', false], ['Agent', true]].map(([n, isAgent]) => (
+        <button key={n} type="button" role="tab" aria-selected={!!mode === isAgent} onClick={() => setMode(isAgent ? (mode || 'normal') : null)}
+          className={cx('rounded-full px-3.5 py-1 transition-colors', !!mode === isAgent ? 'bg-ink text-paper' : 'text-taupe hover:text-ink')}>{n}</button>
+      ))}
+    </div>
+  );
+}
+
+/** The permission mode, as one small pill in the message box (Shift+Tab cycles it, like Claude Code). */
+function ModePill() {
+  const { mode, setMode, chat } = useAsk();
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    const off = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', off);
+    return () => document.removeEventListener('mousedown', off);
+  }, []);
+  if (!mode) return null;
+  const cur = MODES.find((m) => m.id === mode);
+  return (
+    <div ref={box} className="relative">
+      <button type="button" disabled={chat.busy} onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} title="Permission mode (Shift+Tab)"
+        className="flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1 text-[12.5px] transition-colors hover:border-ink/40 disabled:opacity-50">
+        <span className="h-1.5 w-1.5 rounded-full bg-ink" />{cur?.name}
+        <Icon name="chevron" className="h-3 w-3 rotate-90 text-taupe" />
+      </button>
+      {open && (
+        <ul role="menu" className="absolute bottom-full left-0 z-20 mb-2 w-72 rounded-xl border border-ink/15 bg-card p-1.5 shadow-lg">
+          {MODES.map((m) => (
+            <li key={m.id}>
+              <button type="button" role="menuitemradio" aria-checked={mode === m.id} onClick={() => { setMode(m.id); setOpen(false); }}
+                className={cx('block w-full rounded-lg px-3 py-2 text-left transition-colors hover:bg-sand/70', mode === m.id && 'bg-sand')}>
+                <span className="block text-[13.5px]">{m.name}</span>
+                <span className="block text-[12px] leading-snug text-taupe">{m.hint}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Jobs the agent started: shown live, and when one finishes the agent picks the conversation back up. */
+function RunningJobs() {
+  const { chat, jobDone } = useAsk();
+  if (!chat.jobs?.length) return null;
+  return (
+    <div className="space-y-3">
+      {chat.jobs.map((j) => <JobCard key={j.job_id} jobId={j.job_id} title="Agent" compact showResult={false} onDone={(job) => jobDone(j, job)} />)}
+    </div>
+  );
+}
+
+/** A question from the agent with tappable answers; the composer stays open for a different one. */
+function Question() {
+  const { chat, answer } = useAsk();
+  const q = chat.question;
+  if (!q || chat.busy) return null;
+  return (
+    <div className="rounded-2xl border border-ink/20 bg-card px-5 py-4">
+      <p className="caption text-[10px] text-taupe">The agent needs a choice</p>
+      <p className="mt-1 font-serif text-[1.15rem] leading-snug">{q.question}</p>
+      <div className="mt-3 flex flex-col gap-2">
+        {q.options.map((o) => (
+          <button key={o} type="button" onClick={() => answer(o)} className="rounded-xl border border-ink/15 px-4 py-2.5 text-left text-[14px] transition-colors hover:border-ink/50 hover:bg-sand/50">{o}</button>
         ))}
       </div>
-      {on && (
-        <>
-          <div role="radiogroup" aria-label="Permission mode" className="inline-flex gap-1 text-[12.5px]">
-            {MODES.map((m) => (
-              <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} disabled={lock} onClick={() => setMode(m.id)} title={m.hint}
-                className={cx('rounded-full border px-3 py-1 transition-colors disabled:opacity-50', mode === m.id ? 'border-ink bg-sand text-ink' : 'border-ink/15 text-taupe hover:border-ink/40 hover:text-ink')}>{m.name}</button>
-            ))}
-          </div>
-          <span className="text-[12px] text-taupe">{MODES.find((m) => m.id === mode)?.hint}</span>
-        </>
-      )}
+      <p className="mt-2 text-[12px] text-taupe">Or type your own answer below.</p>
     </div>
   );
 }
@@ -88,9 +140,9 @@ function Approvals() {
 }
 
 /** Plan mode ends with a decision: carry the plan out, asking each time or automatically. */
-function PlanApproval({ lastIsAnswer }) {
+function PlanApproval({ hasPlan }) {
   const { mode, chat, approvePlan } = useAsk();
-  if (mode !== 'plan' || chat.busy || !lastIsAnswer) return null;
+  if (mode !== 'plan' || chat.busy || !hasPlan) return null;
   return (
     <div className="rounded-2xl border border-ink/20 bg-sand/50 px-5 py-4">
       <p className="text-[14px]">Happy with this plan?</p>
@@ -103,18 +155,21 @@ function PlanApproval({ lastIsAnswer }) {
   );
 }
 
-export function Composer() {
-  const { chat, status, send, mode } = useAsk();
+export function Composer({ fresh = false }) {
+  const { chat, status, send, mode, setMode } = useAsk();
   const [text, setText] = useState('');
   const submit = () => { if (send(text)) setText(''); };
   return (
     <>
-      <ModeBar />
+      {fresh && <TypeChoice />}
       <ErrorNote error={chat.error} />
       {status !== 'open' && <p className="mb-2 font-mono text-[11px] text-taupe">{status === 'unauthorized' ? 'Your session expired. Sign in again.' : 'Connecting…'}</p>}
       <form className="relative" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(6, Math.max(1, text.split('\n').length))} maxLength={8000} aria-label="Message"
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }}
+          onKeyDown={(e) => {
+            if (e.key === 'Tab' && e.shiftKey && mode && !chat.busy) { e.preventDefault(); setMode(MODES[(MODES.findIndex((m) => m.id === mode) + 1) % MODES.length].id); }
+            else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
+          }}
           placeholder={chat.busy ? 'Working… you can open another chat meanwhile' : mode ? 'Tell the agent what to do…' : 'Ask anything about your molecules…'}
           className="block w-full resize-none rounded-2xl border border-ink/15 bg-card py-4 pl-5 pr-14 text-[15px] leading-relaxed shadow-[0_18px_40px_-28px_rgba(10,16,22,0.35)] outline-none transition-colors focus:border-ink/40" />
         <button type="submit" aria-label="Send" disabled={!text.trim() || chat.busy || status !== 'open'}
@@ -122,6 +177,7 @@ export function Composer() {
           {chat.busy ? <span className="h-3 w-3 rounded-[3px] bg-paper" /> : <Icon name="send" className="h-4 w-4" />}
         </button>
       </form>
+      {mode && <div className="mt-2"><ModePill /></div>}
     </>
   );
 }
@@ -171,7 +227,7 @@ export function ChatView({ panelOpen, onTogglePanel }) {
               <p className="mb-2 text-center font-serif text-[2rem] leading-tight">{project ? project.name : 'What are you working on?'}</p>
               {project && <p className="mb-6 text-center text-[14px] text-taupe">Uses this project’s instructions, knowledge and memory.</p>}
               {!project && <div className="mb-4" />}
-              <Composer />
+              <Composer fresh />
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 {SUGGESTIONS.map((q) => (
                   <button key={q} type="button" onClick={() => send(q)} disabled={status !== 'open'}
@@ -195,7 +251,9 @@ export function ChatView({ panelOpen, onTogglePanel }) {
           )}
           <MemoryNote />
           <Approvals />
-          <PlanApproval lastIsAnswer={!chat.live && shown.length > 0 && shown[shown.length - 1].m.role === 'assistant'} />
+          <Question />
+          <RunningJobs />
+          <PlanApproval hasPlan={!chat.live && shown.length > 0 && shown[shown.length - 1].m.role === 'assistant' && (shown[shown.length - 1].m.steps || []).some((s) => s.kind === 'plan' && s.items?.length)} />
         </div>
       </div>
       {!empty && <div className="bg-gradient-to-t from-paper via-paper/90 to-transparent px-4 pb-5 pt-2"><div className="mx-auto max-w-[52rem]"><Composer /></div></div>}

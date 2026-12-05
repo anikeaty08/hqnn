@@ -41,8 +41,7 @@ export const NAV = [
   {
     group: 'Intelligence',
     items: [
-      { href: '/app/ask', label: 'Ask AI', icon: 'ask' },
-      { href: '/app/discovery', label: 'Discovery', icon: 'discovery' },
+      { href: '/app/ask', label: 'Assistant', icon: 'ask' },
     ],
   },
   {
@@ -252,7 +251,6 @@ const ACTIONS = [
   { label: 'Create a project', href: '/app/projects', icon: 'plus', hint: 'Start a new workspace' },
   { label: 'Upload a library to screen', href: '/app/screening', icon: 'screening', hint: 'CSV, TSV, SDF or SMI' },
   { label: 'Ask the AI a question', href: '/app/ask', icon: 'ask', hint: 'Streamed, cited answers' },
-  { label: 'Propose a discovery plan', href: '/app/discovery', icon: 'discovery', hint: 'Goal in, plan out' },
   { label: 'Create an API key', href: '/app/settings', icon: 'key', hint: 'Scripted access' },
 ];
 

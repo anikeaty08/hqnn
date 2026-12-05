@@ -105,6 +105,10 @@ export function AskProvider({ children }) {
       } else if (f.type === 'chat.approval') {
         // The agent wants to act and is waiting: the card carries exactly what an approval will cover.
         patch(id, (c) => ({ ...c, approvals: [...(c.approvals || []).filter((a) => JSON.stringify(a.full_args) !== JSON.stringify(f.full_args) || a.tool !== f.tool), { tool: f.tool, title: f.title, args: f.args, full_args: f.full_args }] }));
+      } else if (f.type === 'chat.job') {
+        patch(id, (c) => ({ ...c, jobs: [...(c.jobs || []).filter((j) => j.job_id !== f.job_id), { job_id: f.job_id, what: f.what }] }));
+      } else if (f.type === 'chat.question') {
+        patch(id, (c) => ({ ...c, question: { question: f.question, options: f.options || [] } }));
       } else if (f.type === 'chat.memory') {
         patch(id, (c) => ({ ...c, memoryNote: { saved: f.saved || [], forgotten: f.forgotten || [] } }));
       } else if (f.type === 'chat.reset') {
@@ -153,13 +157,20 @@ export function AskProvider({ children }) {
     if (!t || chat.busy || !sid || status !== 'open') return false;
     const tip = parent !== undefined ? parent : path.length ? path[path.length - 1].m.id : null;
     stick.current = true;
-    patch(sid, (c) => ({ ...c, busy: true, error: null, approvals: [], memoryNote: null, live: { parent: tip, user: t, a: { content: '', steps: [], startedAt: Date.now() } } }));
+    patch(sid, (c) => ({ ...c, busy: true, error: null, approvals: [], question: null, memoryNote: null, live: { parent: tip, user: t, a: { content: '', steps: [], startedAt: Date.now() } } }));
     realtime.send({ type: 'chat.send', session_id: sid, subject: chat.rows?.length ? null : subject, text: t, parent_id: editOf ? null : tip, edit_of: editOf,
       project_id: !chat.rows?.length && projectId ? projectId : null, agent_mode: asMode !== undefined ? asMode : mode, approved });
     return true;
   };
   // Approval cards: Approve sends what the card showed (and nothing else); Decline just says no.
   const approve = (a) => send(`Approved: ${a.title}. Go ahead.`, { approved: [{ tool: a.tool, args: a.full_args }] });
+  const answer = (text) => send(text);
+  // A job the agent started has finished: show it as done and hand the result back so the agent carries on.
+  const jobDone = (j, job) => {
+    patchJobs(j.job_id);
+    if (mode && !chat.busy) send(`The job finished (${job?.status || 'done'}): ${j.what}. Read its result and carry on with the next task.`);
+  };
+  const patchJobs = (jid) => patch(sid, (c) => ({ ...c, jobs: (c.jobs || []).filter((x) => x.job_id !== jid) }));
   const decline = () => send('No, do not do that. Suggest something else or ask me what I want.');
   // Plan mode ends with the user's approval: switch to executing and tell the agent to start.
   const approvePlan = (m) => { setMode(m); return send('The plan is approved. Go ahead and carry it out.', { asMode: m }); };
@@ -195,7 +206,7 @@ export function AskProvider({ children }) {
 
   const value = {
     sid, chat, chats, shown, path, status, subject, sessions, project, projects: projects || [], stick,
-    mode, setMode, approve, decline, approvePlan, patchChat: (fn) => patch(sid, fn), send, editMessage, pick, fresh, removeSession, renameSession, moveSession,
+    mode, setMode, approve, decline, answer, jobDone, approvePlan, patchChat: (fn) => patch(sid, fn), send, editMessage, pick, fresh, removeSession, renameSession, moveSession,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

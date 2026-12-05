@@ -86,6 +86,8 @@ class SdkRunner:
                         yield "approval", p
                     elif k == "chat.question":
                         yield "question", p
+                    elif k == "chat.job":
+                        yield "job", p
             final = result.final_output
             usage = result.context_wrapper.usage
             yield "usage", (usage.input_tokens, usage.output_tokens)
@@ -197,6 +199,8 @@ class AskService:
                             await out({"type": "chat.tool_call", "session_id": str(sid), **val})
                         elif kind == "approval":
                             await out({"type": "chat.approval", "session_id": str(sid), **val})
+                        elif kind == "job":
+                            await out({"type": "chat.job", "session_id": str(sid), **val})
                         elif kind == "question":
                             await out({"type": "chat.question", "session_id": str(sid), **val})
                         elif kind == "plan":

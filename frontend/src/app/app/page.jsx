@@ -27,7 +27,6 @@ export default function Overview() {
   const ready = now && (me || error);
   const jobs = useApi('/jobs', [], { query: { limit: 8 } });
   const models = useApi('/quantum/models');
-  const playbooks = useApi('/playbooks');
 
   return (
     <div className="space-y-10">
@@ -108,19 +107,6 @@ export default function Overview() {
             )}
             <div className="mt-5"><Btn size="sm" variant="light" as={Link} href="/app/lab">Open Quantum Lab</Btn></div>
           </Panel>
-
-          {playbooks.data && (
-            <Panel caption="Discovery" title="Playbooks">
-              <ul className="space-y-3">
-                {Object.entries(playbooks.data).map(([k, v]) => (
-                  <li key={k} className="flex gap-3 text-[14px]">
-                    <Badge tone="outline" className="mt-0.5 shrink-0">{k}</Badge>
-                    <span className="text-ink/70">{v || '—'}</span>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-          )}
         </div>
       </div>
     </div>

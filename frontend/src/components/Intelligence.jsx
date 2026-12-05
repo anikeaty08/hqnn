@@ -27,7 +27,7 @@ const AGENTS = [
       ['Lives', 'Its own section, with a live plan'],
       ['Runs for', 'Minutes to hours, even with the tab closed'],
       ['Can do', 'Reads, plus starts real jobs'],
-      ['Kept safe by', 'Approval gates, a budget cap and playbooks'],
+      ['Kept safe by', 'Permission modes: ask first, plan first, or auto'],
     ],
   },
 ];

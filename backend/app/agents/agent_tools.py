@@ -38,6 +38,8 @@ async def act_call(ctx: AppContext, name: str, args: dict) -> dict:
         except TypeError as exc:
             res = {"error": "bad_arguments", "message": str(exc)}
     ms = int((time.perf_counter() - t0) * 1000)
+    if res.get("job_id") and ctx.emit is not None:  # the chat shows the job live and carries on when it finishes
+        await ctx.emit("chat.job", {"job_id": res["job_id"], "what": res.get("what") or TITLES.get(name, name)})
     ctx.tool_results.append(json.dumps({k: v for k, v in res.items() if k != "message"}, default=str))
     ctx.tool_log.append({"tool": name, "args": _short(args), "detail": arg_summary(args), "result": result_summary(res), "ok": not res.get("error"), "ms": ms})
     return res
