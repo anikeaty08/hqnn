@@ -15,6 +15,7 @@ class AppContext:
     session_id: uuid.UUID | None = None
     agent_run_id: uuid.UUID | None = None
     mode: str = "ask"  # ask | discovery
+    agent_mode: str | None = None  # normal | plan | auto when the user switched the agent on; None for a plain chat
     tool_results: list[str] = field(default_factory=list)  # for the output guardrail: numbers must trace here
     citations: list[dict] = field(default_factory=list)
     tool_log: list[dict] = field(default_factory=list)  # one entry per tool call: the trace (args, result, time) and the Thinking step

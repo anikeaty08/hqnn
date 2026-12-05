@@ -23,6 +23,7 @@ class ChatSession(IdMixin, CreatedAtMixin, Base):
     subject_kind: Mapped[str | None] = mapped_column(String(40))
     subject_id: Mapped[uuid.UUID | None] = mapped_column()
     title: Mapped[str | None] = mapped_column(String(200))
+    agent_mode: Mapped[str | None] = mapped_column(String(16))  # normal | plan | auto for an agent conversation; NULL for a plain chat
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
 

@@ -100,7 +100,8 @@ async def sessions(user: User_, db: Db, project_id: uuid.UUID | None = None) -> 
     return [
         {"id": str(s.id), "subject_kind": s.subject_kind, "subject_id": str(s.subject_id) if s.subject_id else None, "created_at": s.created_at.isoformat(),
          "title": (s.title or first.get(s.id) or "New chat")[:80], "messages": counts.get(s.id, 0), "last_at": (last.get(s.id) or s.created_at).isoformat(),
-         "project_id": str(s.project_id) if s.project_id and s.project_id in names else None, "project_name": names.get(s.project_id)}
+         "project_id": str(s.project_id) if s.project_id and s.project_id in names else None, "project_name": names.get(s.project_id),
+         "agent_mode": s.agent_mode}
         for s in rows
     ]
 

@@ -37,6 +37,7 @@ class ChatSend(BaseModel):
     parent_id: uuid.UUID | None = None  # the message this one replies to (the branch being continued)
     edit_of: uuid.UUID | None = None  # editing: a new version beside this message, not a reply to it
     project_id: uuid.UUID | None = None  # a new chat started inside a project; ignored for an existing chat
+    agent_mode: Literal["normal", "plan", "auto"] | None = None  # None = plain chat; otherwise the agent, in this permission mode
 
 
 class ChatEdit(BaseModel):

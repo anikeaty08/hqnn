@@ -122,7 +122,7 @@ class AskService:
         self.on_topic = on_topic or relevance.llm_on_topic
         self.s = get_settings()
 
-    async def _session(self, user_id: uuid.UUID, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None) -> tuple[uuid.UUID, uuid.UUID | None]:
+    async def _session(self, user_id: uuid.UUID, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None, agent_mode: str | None = None) -> tuple[uuid.UUID, uuid.UUID | None, str | None]:
         """The client names a new chat with its own UUID before the first message (as ChatGPT/Claude do),
         so every frame is addressed to one chat from the start and two chats can never be confused.
         An id that already exists must belong to this user; otherwise it is "not found", never revealed."""
@@ -132,23 +132,25 @@ class AskService:
                 if cs is not None:
                     if cs.user_id != user_id or cs.deleted_at is not None:
                         raise NotFound("chat session not found")
-                    return cs.id, cs.project_id  # a chat stays in the project it was started (or moved) in
+                    if agent_mode is not None and cs.agent_mode != agent_mode:
+                        cs.agent_mode = agent_mode  # the mode can be switched mid-conversation, like Claude Code's
+                    return cs.id, cs.project_id, cs.agent_mode  # a chat stays in the project it was started (or moved) in
             if project_id is not None:
                 await require_project(db, user_id, project_id, "viewer")
             cs = ChatSession(id=session_id or uuid.uuid4(), user_id=user_id, project_id=project_id, subject_kind=(subject or {}).get("kind"),
-                             subject_id=uuid.UUID(subject["id"]) if subject and subject.get("id") and subject.get("kind") != "chart" else None)  # fmt: skip
+                             subject_id=uuid.UUID(subject["id"]) if subject and subject.get("id") and subject.get("kind") != "chart" else None, agent_mode=agent_mode)  # fmt: skip
             db.add(cs)
             await db.flush()
             await audit.record(db, user_id, "chat_session", cs.id, "create")
-            return cs.id, cs.project_id
+            return cs.id, cs.project_id, cs.agent_mode
 
     async def send(self, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None, out,
-                   parent_id: uuid.UUID | None = None, edit_of: uuid.UUID | None = None) -> dict:
+                   parent_id: uuid.UUID | None = None, edit_of: uuid.UUID | None = None, agent_mode: str | None = None) -> dict:
         """Run one turn. `out(frame: dict)` pushes frames to the user's socket (token streaming goes
         straight to the socket this task holds; it does not need NOTIFY)."""
         usage_service.current_user.set(user_id)  # the relevance check and the turn record their tokens to this user
         await usage_service.check_allowance(user_id)
-        sid, project_id = await self._session(user_id, session_id, subject, project_id)
+        sid, project_id, agent_mode = await self._session(user_id, session_id, subject, project_id, agent_mode)
         async with session_scope() as db:
             # A follow-up inside a conversation that already got an answer is on-topic by context.
             has_history = (await db.execute(select(func.count()).select_from(ChatMessage).where(ChatMessage.session_id == sid, ChatMessage.role == "assistant", ChatMessage.deleted_at.is_(None)))).scalar_one() > 0
@@ -168,7 +170,7 @@ class AskService:
             await out({"type": "chat.done", "message_id": str(mid), "session_id": str(sid), "citations": [], "confidence": "low", "refused": True, "text": reply})
             return {"message_id": str(mid), "refused": True}
 
-        ctx = AppContext(user_id, project_id, session_id=sid, mode="ask", has_subject=loaded is not None)
+        ctx = AppContext(user_id, project_id, session_id=sid, mode="ask", agent_mode=agent_mode, has_subject=loaded is not None)
         ctx.trusted_context = [text, json.dumps((loaded or {}).get("summary", {}), default=str), *facts, instructions.REFERENCE_SHEET,
                                *(project.trusted() if project else [])]  # fmt: skip
         ctx.extra_instructions = format_subject(loaded) and "\n\n" + format_subject(loaded)
