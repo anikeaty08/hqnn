@@ -3,6 +3,7 @@ clean-up and searches. Nothing here is a model guess, so the numbers are exact f
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 from rdkit import Chem, DataStructs
@@ -105,11 +106,15 @@ async def substructure_search(ctx: AppContext, smarts: str, scope: str = "projec
     if patt is None:
         raise Invalid(f"{smarts!r} is not a valid SMARTS or SMILES pattern")
     pool = await _pool(ctx, scope, project_id)
-    hits = []
-    for smi, name, stage in pool:
-        m = Chem.MolFromSmiles(smi)
-        if m is not None and m.HasSubstructMatch(patt):
-            hits.append({"smiles": smi, "name": name, **({"stage": stage} if stage else {})})
+    def scan() -> list[dict]:
+        out = []
+        for smi, name, stage in pool:
+            m = Chem.MolFromSmiles(smi)
+            if m is not None and m.HasSubstructMatch(patt):
+                out.append({"smiles": smi, "name": name, **({"stage": stage} if stage else {})})
+        return out
+
+    hits = await asyncio.to_thread(scan)  # thousands of molecules must not block the event loop
     return {"pattern": smarts, "scope": scope, "searched": len(pool), "matches": len(hits), "results": hits[: max(1, min(limit, 100))]}
 
 
@@ -117,14 +122,18 @@ async def similarity_search(ctx: AppContext, smiles: str, scope: str = "project"
     """Nearest molecules by Tanimoto similarity (Morgan radius 2, 2048 bits), in the project or among approved drugs."""
     fp = _morgan.GetFingerprint(_mol(smiles))
     pool = await _pool(ctx, scope, project_id)
-    scored = []
-    for smi, name, stage in pool:
-        m = Chem.MolFromSmiles(smi)
-        if m is None:
-            continue
-        sim = DataStructs.TanimotoSimilarity(fp, _morgan.GetFingerprint(m))
-        if sim >= min_similarity:
-            scored.append({"smiles": smi, "name": name, "similarity": round(sim, 3), **({"stage": stage} if stage else {})})
+    def scan() -> list[dict]:
+        out = []
+        for smi, name, stage in pool:
+            m = Chem.MolFromSmiles(smi)
+            if m is None:
+                continue
+            sim = DataStructs.TanimotoSimilarity(fp, _morgan.GetFingerprint(m))
+            if sim >= min_similarity:
+                out.append({"smiles": smi, "name": name, "similarity": round(sim, 3), **({"stage": stage} if stage else {})})
+        return out
+
+    scored = await asyncio.to_thread(scan)
     scored.sort(key=lambda r: -r["similarity"])
     return {"query": smiles, "scope": scope, "searched": len(pool), "results": scored[: max(1, min(k, 50))]}
 

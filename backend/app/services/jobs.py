@@ -76,11 +76,13 @@ class JobService:
                   idempotency_key=idempotency_key, est_cents=estimate_cents(kind, payload))  # fmt: skip
         self.db.add(job)
         try:
-            await self.db.flush()
+            async with self.db.begin_nested():  # a savepoint: losing the race must not discard the caller's transaction
+                await self.db.flush()
         except IntegrityError:  # lost the race with a concurrent identical request
-            await self.db.rollback()
-            existing = (await self.db.execute(select(Job).where(Job.owner_id == user_id, Job.idempotency_key == idempotency_key))).scalar_one()
-            return existing
+            if not idempotency_key:
+                raise
+            self.db.expunge(job)
+            return (await self.db.execute(select(Job).where(Job.owner_id == user_id, Job.idempotency_key == idempotency_key))).scalar_one()
         await audit.record(self.db, user_id, "job", job.id, "create", after={"kind": kind, "queue": job.queue})
         if not defer_send:
             await self.enqueue_after_commit(job)

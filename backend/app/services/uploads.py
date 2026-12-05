@@ -5,6 +5,7 @@ The API never streams the file body; it records the upload and validates from th
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import uuid
 from datetime import timedelta
@@ -72,11 +73,11 @@ class UploadService:
         up.status = "uploaded"
         approx_rows = data.count(b"\n")
         if approx_rows <= self.s.inline_validation_rows:
-            report = validate_upload(data, up.filename, smiles_column, limits=Limits(self.s.max_upload_bytes, self.s.max_upload_rows))
+            report = await asyncio.to_thread(validate_upload, data, up.filename, smiles_column, None, Limits(self.s.max_upload_bytes, self.s.max_upload_rows))  # off the event loop
             await self.store_report(up, report)
             return up, report
         job = await JobService(self.db).create(user_id, "validation", {"upload_id": str(up.id), "smiles_column": smiles_column},
-                                               project_id=up.project_id, idempotency_key=f"validate:{up.id}:{up.sha256}")  # fmt: skip
+                                               project_id=up.project_id, idempotency_key=f"validate:{up.id}:{up.sha256}:{smiles_column or ''}")  # fmt: skip
         up.status, up.validation_job_id = "validating", job.id
         return up, None
 

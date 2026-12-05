@@ -25,7 +25,7 @@ async def ready(response: Response) -> dict:
     """Readiness: can this task serve traffic (database reachable)? The ALB health check uses this."""
     try:
         async with session_scope() as db:
-            await db.execute(text("SELECT 1"))
+            await db.execute(text("SELECT 1 FROM users LIMIT 1"))  # also proves the schema is migrated
         return {"status": "ready"}
     except Exception:  # noqa: BLE001
         response.status_code = 503

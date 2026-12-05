@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import text, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin, IdMixin, utcnow
@@ -20,6 +20,8 @@ class Job(IdMixin, CreatedAtMixin, Base):
         CheckConstraint("status IN ('queued','running','parked','awaiting_approval','succeeded','failed','cancelled')", name="valid_status"),
         CheckConstraint("progress_pct >= 0 AND progress_pct <= 100", name="valid_progress"),
         Index("ix_jobs_owner_created", "owner_id", "created_at"),
+        Index("uq_jobs_owner_idempotency", "owner_id", "idempotency_key", unique=True,
+              postgresql_where=text("idempotency_key IS NOT NULL"), sqlite_where=text("idempotency_key IS NOT NULL")),  # concurrent duplicates cannot both insert
     )
 
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
