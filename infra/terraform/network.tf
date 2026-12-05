@@ -41,8 +41,22 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public.id
 }
 
-# Private route table: local only (no 0.0.0.0/0), plus the S3 gateway endpoint.
-resource "aws_route_table" "private" { vpc_id = aws_vpc.main.id }
+# One NAT gateway gives the private subnets outbound-only internet: OpenAI, the web-search API, PubChem,
+# RCSB and PubMed are public services, and ECR serves image layers from S3.
+resource "aws_eip" "nat" { domain = "vpc" }
+resource "aws_nat_gateway" "main" {
+  allocation_id = aws_eip.nat.id
+  subnet_id     = aws_subnet.public[0].id
+  depends_on    = [aws_internet_gateway.igw]
+}
+
+resource "aws_route_table" "private" {
+  vpc_id = aws_vpc.main.id
+  route {
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = aws_nat_gateway.main.id
+  }
+}
 resource "aws_route_table_association" "private" {
   count          = 2
   subnet_id      = aws_subnet.private[count.index].id
@@ -90,7 +104,7 @@ resource "aws_security_group" "app" {
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
-    cidr_blocks = [aws_vpc.main.cidr_block] # VPC endpoints only
+    cidr_blocks = ["0.0.0.0/0"] # VPC endpoints for AWS services; the NAT for the public science and AI APIs
   }
   egress {
     from_port   = 5432
@@ -104,7 +118,7 @@ resource "aws_security_group" "app" {
     protocol    = "tcp"
     cidr_blocks = [aws_vpc.main.cidr_block] # the shared cache (cache.tf); its ingress admits only this SG
   }
-  # PubChem, RCSB, PubMed and the web-search API are public: they go through the proxy endpoint below.
+  # PubChem, RCSB, PubMed, OpenAI and the web-search API are public: they leave through the NAT gateway.
 }
 resource "aws_security_group" "db" {
   name   = "hqnn-db"
