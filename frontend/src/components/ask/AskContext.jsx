@@ -25,6 +25,7 @@ export function AskProvider({ children }) {
   const { projects } = useWorkspace();
   const sessions = useApi('/chat/sessions');
   const sid = params.get('c');
+  const [pref, setPref] = useState(null); // the agent mode a new chat starts in: the last one the user chose
   const projectParam = params.get('p');
   const [chats, setChats] = useState({});
   const [status, setStatus] = useState('idle');
@@ -32,6 +33,7 @@ export function AskProvider({ children }) {
 
   const patch = useCallback((id, fn) => setChats((all) => ({ ...all, [id]: fn({ ...EMPTY, ...all[id] }) })), []);
   const chat = { ...EMPTY, ...chats[sid] };
+  useEffect(() => { try { const m = localStorage.getItem('ask.agentMode'); if (['normal', 'plan', 'auto'].includes(m)) setPref(m); } catch {} }, []);
   const chatsRef = useRef(chats); // the socket handler is registered once; it reads the latest chats here
   chatsRef.current = chats;
   const stick = useRef(true);
@@ -100,6 +102,9 @@ export function AskProvider({ children }) {
           const steps = at < 0 ? [...a.steps, plan] : [...rest.slice(0, at), plan, ...rest.slice(at)];
           return { ...c, live: { ...c.live, a: { ...a, steps } } };
         });
+      } else if (f.type === 'chat.approval') {
+        // The agent wants to act and is waiting: the card carries exactly what an approval will cover.
+        patch(id, (c) => ({ ...c, approvals: [...(c.approvals || []).filter((a) => JSON.stringify(a.full_args) !== JSON.stringify(f.full_args) || a.tool !== f.tool), { tool: f.tool, title: f.title, args: f.args, full_args: f.full_args }] }));
       } else if (f.type === 'chat.reset') {
         patch(id, (c) => {
           if (!c.live) return c;
@@ -135,16 +140,27 @@ export function AskProvider({ children }) {
   const projectId = session?.project_id || (session ? null : projectParam); // a stored chat's project wins over the URL
   const project = projectId ? (projects || []).find((p) => p.id === projectId) || { id: projectId, name: session?.project_name || 'Project' } : null;
 
-  const send = (body, { editOf = null, parent } = {}) => {
+  const session0 = (sessions.data || []).find((c) => c.id === sid) || null;
+  const mode = chat.mode !== undefined ? chat.mode : session0 ? session0.agent_mode || null : pref; // null = a plain chat
+  const setMode = (m) => {
+    patch(sid, (c) => ({ ...c, mode: m }));
+    if (m) { setPref(m); try { localStorage.setItem('ask.agentMode', m); } catch {} }
+  };
+  const send = (body, { editOf = null, parent, approved = [], asMode } = {}) => {
     const t = body.trim();
     if (!t || chat.busy || !sid || status !== 'open') return false;
     const tip = parent !== undefined ? parent : path.length ? path[path.length - 1].m.id : null;
     stick.current = true;
-    patch(sid, (c) => ({ ...c, busy: true, error: null, live: { parent: tip, user: t, a: { content: '', steps: [], startedAt: Date.now() } } }));
+    patch(sid, (c) => ({ ...c, busy: true, error: null, approvals: [], live: { parent: tip, user: t, a: { content: '', steps: [], startedAt: Date.now() } } }));
     realtime.send({ type: 'chat.send', session_id: sid, subject: chat.rows?.length ? null : subject, text: t, parent_id: editOf ? null : tip, edit_of: editOf,
-      project_id: !chat.rows?.length && projectId ? projectId : null });
+      project_id: !chat.rows?.length && projectId ? projectId : null, agent_mode: asMode !== undefined ? asMode : mode, approved });
     return true;
   };
+  // Approval cards: Approve sends what the card showed (and nothing else); Decline just says no.
+  const approve = (a) => send(`Approved: ${a.title}. Go ahead.`, { approved: [{ tool: a.tool, args: a.full_args }] });
+  const decline = () => send('No, do not do that. Suggest something else or ask me what I want.');
+  // Plan mode ends with the user's approval: switch to executing and tell the agent to start.
+  const approvePlan = (m) => { setMode(m); return send('The plan is approved. Go ahead and carry it out.', { asMode: m }); };
   const editMessage = (p, t) => {
     // A new version beside the edited message: the old one and its answer stay one click away.
     patch(sid, (c) => ({ ...c, sel: { ...c.sel, [p.key]: p.n } }));
@@ -177,7 +193,7 @@ export function AskProvider({ children }) {
 
   const value = {
     sid, chat, chats, shown, path, status, subject, sessions, project, projects: projects || [], stick,
-    send, editMessage, pick, fresh, removeSession, renameSession, moveSession,
+    mode, setMode, approve, decline, approvePlan, send, editMessage, pick, fresh, removeSession, renameSession, moveSession,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

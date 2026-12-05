@@ -134,8 +134,8 @@ class AskService:
                 if cs is not None:
                     if cs.user_id != user_id or cs.deleted_at is not None:
                         raise NotFound("chat session not found")
-                    if agent_mode is not None and cs.agent_mode != agent_mode:
-                        cs.agent_mode = agent_mode  # the mode can be switched mid-conversation, like Claude Code's
+                    if cs.agent_mode != agent_mode:
+                        cs.agent_mode = agent_mode  # the mode can be switched mid-conversation (None = back to a plain chat)
                     return cs.id, cs.project_id, cs.agent_mode  # a chat stays in the project it was started (or moved) in
             if project_id is not None:
                 await require_project(db, user_id, project_id, "viewer")

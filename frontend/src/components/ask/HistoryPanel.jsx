@@ -97,7 +97,10 @@ function ChatItem({ c, active, compact, onNavigate }) {
         className={cx('block w-full rounded-xl border px-3 pr-9 text-left transition-colors', compact ? 'py-1.5' : 'py-2.5', active ? 'border-ink/20 bg-card shadow-sm' : 'border-transparent hover:bg-sand/60')}>
         <span className="flex items-center gap-2">
           {chats[c.id]?.busy && <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-ink" title="Answering" />}
-          <span className="block truncate text-[13.5px]">{c.title}</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="block min-w-0 truncate text-[13.5px]">{c.title}</span>
+            {c.agent_mode && <span className="shrink-0 rounded-full border border-ink/20 px-1.5 py-px font-mono text-[9.5px] uppercase tracking-wide text-taupe" title={`Agent · ${c.agent_mode}`}>Agent</span>}
+          </span>
         </span>
         {!compact && <span className="mt-0.5 flex items-center gap-2 font-mono text-[10.5px] text-taupe">{ago(c.last_at)}{c.subject_kind && <><span>·</span>{label(c.subject_kind)}</>}</span>}
       </Link>

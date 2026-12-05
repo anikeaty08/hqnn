@@ -9,18 +9,92 @@ import { useAsk } from './AskContext';
 import { SUGGESTIONS } from './constants';
 import { AssistantMessage, UserMessage } from './Messages';
 
+const MODES = [
+  { id: 'normal', name: 'Normal', hint: 'Asks before it generates, docks or saves.' },
+  { id: 'plan', name: 'Plan', hint: 'Researches and writes a plan. Nothing runs until you approve.' },
+  { id: 'auto', name: 'Auto', hint: 'Runs without asking.' },
+];
+
+/** Chat | Agent, and under Agent the three permission modes (like Claude Code's). */
+function ModeBar() {
+  const { mode, setMode, chat } = useAsk();
+  const on = !!mode;
+  const lock = chat.busy;
+  return (
+    <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div role="tablist" aria-label="Assistant type" className="inline-flex rounded-full border border-ink/15 bg-card p-0.5 text-[12.5px]">
+        {[['Chat', false], ['Agent', true]].map(([n, isAgent]) => (
+          <button key={n} type="button" role="tab" aria-selected={on === isAgent} disabled={lock} onClick={() => setMode(isAgent ? (mode || 'normal') : null)}
+            className={cx('rounded-full px-3.5 py-1 transition-colors disabled:opacity-50', on === isAgent ? 'bg-ink text-paper' : 'text-taupe hover:text-ink')}>{n}</button>
+        ))}
+      </div>
+      {on && (
+        <>
+          <div role="radiogroup" aria-label="Permission mode" className="inline-flex gap-1 text-[12.5px]">
+            {MODES.map((m) => (
+              <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} disabled={lock} onClick={() => setMode(m.id)} title={m.hint}
+                className={cx('rounded-full border px-3 py-1 transition-colors disabled:opacity-50', mode === m.id ? 'border-ink bg-sand text-ink' : 'border-ink/15 text-taupe hover:border-ink/40 hover:text-ink')}>{m.name}</button>
+            ))}
+          </div>
+          <span className="text-[12px] text-taupe">{MODES.find((m) => m.id === mode)?.hint}</span>
+        </>
+      )}
+    </div>
+  );
+}
+
+const argLine = (args) => Object.entries(args || {}).filter(([, v]) => v !== null && v !== '' && v !== undefined).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${Array.isArray(v) ? v.join(', ') : v}`).join('  ·  ');
+
+/** What the agent wants to do next; nothing happens until Approve. */
+function Approvals() {
+  const { chat, mode, approve, decline } = useAsk();
+  if (mode !== 'normal' || chat.busy || !chat.approvals?.length) return null;
+  return (
+    <div className="space-y-3">
+      {chat.approvals.map((a) => (
+        <div key={a.tool + JSON.stringify(a.full_args)} className="rounded-2xl border border-dashed border-ink/60 bg-card px-5 py-4">
+          <p className="caption text-[10px] text-taupe">Waiting for your approval</p>
+          <p className="mt-1 font-serif text-[1.15rem] leading-snug">{a.title}</p>
+          <p className="mt-1 break-words font-mono text-[11.5px] text-taupe">{argLine(a.args)}</p>
+          <div className="mt-3 flex gap-2">
+            <button type="button" onClick={() => approve(a)} className="rounded-lg bg-ink px-4 py-1.5 text-[13px] text-paper transition-opacity hover:opacity-85">Approve</button>
+            <button type="button" onClick={decline} className="rounded-lg border border-ink/20 px-4 py-1.5 text-[13px] transition-colors hover:border-ink/50">Decline</button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Plan mode ends with a decision: carry the plan out, asking each time or automatically. */
+function PlanApproval({ lastIsAnswer }) {
+  const { mode, chat, approvePlan } = useAsk();
+  if (mode !== 'plan' || chat.busy || !lastIsAnswer) return null;
+  return (
+    <div className="rounded-2xl border border-ink/20 bg-sand/50 px-5 py-4">
+      <p className="text-[14px]">Happy with this plan?</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" onClick={() => approvePlan('normal')} className="rounded-lg bg-ink px-4 py-1.5 text-[13px] text-paper transition-opacity hover:opacity-85">Approve, ask me at each step</button>
+        <button type="button" onClick={() => approvePlan('auto')} className="rounded-lg border border-ink/20 px-4 py-1.5 text-[13px] transition-colors hover:border-ink/50">Approve and run automatically</button>
+      </div>
+      <p className="mt-2 text-[12px] text-taupe">Or reply below to change the plan.</p>
+    </div>
+  );
+}
+
 export function Composer() {
-  const { chat, status, send } = useAsk();
+  const { chat, status, send, mode } = useAsk();
   const [text, setText] = useState('');
   const submit = () => { if (send(text)) setText(''); };
   return (
     <>
+      <ModeBar />
       <ErrorNote error={chat.error} />
       {status !== 'open' && <p className="mb-2 font-mono text-[11px] text-taupe">{status === 'unauthorized' ? 'Your session expired. Sign in again.' : 'Connecting…'}</p>}
       <form className="relative" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(6, Math.max(1, text.split('\n').length))} maxLength={8000} aria-label="Message"
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }}
-          placeholder={chat.busy ? 'Answering… you can open another chat meanwhile' : 'Ask anything about your molecules…'}
+          placeholder={chat.busy ? 'Working… you can open another chat meanwhile' : mode ? 'Tell the agent what to do…' : 'Ask anything about your molecules…'}
           className="block w-full resize-none rounded-2xl border border-ink/15 bg-card py-4 pl-5 pr-14 text-[15px] leading-relaxed shadow-[0_18px_40px_-28px_rgba(10,16,22,0.35)] outline-none transition-colors focus:border-ink/40" />
         <button type="submit" aria-label="Send" disabled={!text.trim() || chat.busy || status !== 'open'}
           className="absolute bottom-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-xl bg-ink text-paper transition-opacity disabled:opacity-25">
@@ -98,6 +172,8 @@ export function ChatView({ panelOpen, onTogglePanel }) {
               <AssistantMessage m={chat.live.a} live={!chat.live.a.done} />
             </>
           )}
+          <Approvals />
+          <PlanApproval lastIsAnswer={!chat.live && shown.length > 0 && shown[shown.length - 1].m.role === 'assistant'} />
         </div>
       </div>
       {!empty && <div className="bg-gradient-to-t from-paper via-paper/90 to-transparent px-4 pb-5 pt-2"><div className="mx-auto max-w-[52rem]"><Composer /></div></div>}
