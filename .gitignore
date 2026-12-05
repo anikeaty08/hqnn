@@ -86,3 +86,8 @@ screenshots/
 # Keep deliberate benchmark reports in docs trackable.
 !docs/results/
 !docs/results/**
+
+# Terraform plans/state can contain secrets
+tfplan*
+*.tfplan
+*.tfstate*
