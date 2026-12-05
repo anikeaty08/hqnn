@@ -63,7 +63,7 @@ resource "aws_lambda_function" "heavy_dispatcher" {
   source_code_hash               = data.archive_file.heavy_dispatcher.output_base64sha256
   timeout                        = 20
   memory_size                    = 256
-  reserved_concurrent_executions = var.heavy_dispatcher_max_concurrency
+  reserved_concurrent_executions = var.heavy_dispatcher_reserve ? var.heavy_dispatcher_max_concurrency : -1
 
   environment {
     variables = {

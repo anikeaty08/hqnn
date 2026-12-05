@@ -141,3 +141,9 @@ variable "db_max_storage_gb" {
   default     = 500
   description = "Storage autoscaling ceiling; 0 turns autoscaling off (free-tier plan accounts)."
 }
+
+variable "heavy_dispatcher_reserve" {
+  type        = bool
+  default     = true
+  description = "Reserve Lambda concurrency for the dispatcher. Needs an account quota above 10; free-tier plan accounts must set false."
+}
