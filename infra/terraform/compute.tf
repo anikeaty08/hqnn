@@ -53,6 +53,10 @@ data "aws_iam_policy_document" "api" {
     resources = ["${aws_s3_bucket.data.arn}/*"]
   }
   statement {
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.data.arn]
+  }
+  statement {
     actions   = ["sqs:SendMessage", "sqs:GetQueueAttributes"]
     resources = [for q in aws_sqs_queue.q : q.arn]
   }
@@ -134,6 +138,20 @@ resource "aws_ecs_cluster" "main" {
 }
 
 locals {
+  # Trained models live in S3 (models/<name>/PRODUCTION and models/<name>/<version>/...). The inference engine reads them
+  # from <LOCAL_STORAGE_DIR>/models, so each container copies them down once, before it starts serving.
+  model_sync_py = <<-PY
+    import os, boto3
+    b, root = os.environ["S3_BUCKET"], os.environ["LOCAL_STORAGE_DIR"]
+    s3 = boto3.client("s3")
+    for page in s3.get_paginator("list_objects_v2").paginate(Bucket=b, Prefix="models/"):
+        for o in page.get("Contents", []):
+            if o["Key"].endswith("/"):
+                continue
+            dest = os.path.join(root, o["Key"])
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            s3.download_file(b, o["Key"], dest)
+  PY
   common_env = [
     { name = "APP_ENV", value = var.env == "prod" ? "production" : "staging" },
     { name = "AUTH_MODE", value = "cognito" },
@@ -150,6 +168,8 @@ locals {
     { name = "EMBEDDING_BACKEND", value = "bedrock" },
     { name = "OPENAI_AGENTS_DISABLE_TRACING", value = "1" },
     { name = "CACHE_URL", value = local.cache_url },
+    { name = "LOCAL_STORAGE_DIR", value = "/tmp/hqnn" },
+    { name = "MODEL_SYNC_PY", value = local.model_sync_py },
     { name = "CORS_ORIGINS", value = jsonencode(var.web_domain == "" ? [] : ["https://${var.web_domain}"]) },
   ]
   db_url_secret = [
@@ -177,7 +197,7 @@ resource "aws_ecs_task_definition" "api" {
     environment  = concat(local.common_env, [{ name = "DB_HOST", value = local.db_host }])
     secrets      = local.db_url_secret
     # The entrypoint script builds DATABASE_URL from DB_HOST + DB_SECRET (Secrets Manager), so no credential is in the task definition.
-    command = ["sh", "-c", "export DATABASE_URL=\"postgresql+asyncpg://$(python -c 'import json,os;d=json.loads(os.environ[\"DB_SECRET\"]);print(d[\"username\"]+\":\"+d[\"password\"])')@$DB_HOST:5432/hqnn\" && alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --no-server-header"]
+    command = ["sh", "-c", "python -c \"$MODEL_SYNC_PY\" && export DATABASE_URL=\"postgresql+asyncpg://$(python -c 'import json,os;d=json.loads(os.environ[\"DB_SECRET\"]);print(d[\"username\"]+\":\"+d[\"password\"])')@$DB_HOST:5432/hqnn\" && alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --no-server-header"]
     logConfiguration = {
       logDriver = "awslogs"
       options   = { awslogs-group = aws_cloudwatch_log_group.api.name, awslogs-region = var.region, awslogs-stream-prefix = "api" }
@@ -201,7 +221,7 @@ resource "aws_ecs_task_definition" "worker_cpu" {
     user        = "10001"
     environment = concat(local.common_env, [{ name = "DB_HOST", value = local.db_host }])
     secrets     = local.db_url_secret
-    command     = ["sh", "-c", "export DATABASE_URL=\"postgresql+asyncpg://$(python -c 'import json,os;d=json.loads(os.environ[\"DB_SECRET\"]);print(d[\"username\"]+\":\"+d[\"password\"])')@$DB_HOST:5432/hqnn\" && exec python -m app.worker --queue cpu"]
+    command     = ["sh", "-c", "python -c \"$MODEL_SYNC_PY\" && export DATABASE_URL=\"postgresql+asyncpg://$(python -c 'import json,os;d=json.loads(os.environ[\"DB_SECRET\"]);print(d[\"username\"]+\":\"+d[\"password\"])')@$DB_HOST:5432/hqnn\" && exec python -m app.worker --queue cpu"]
     healthCheck = { command = ["CMD", "python", "-c", "import sys; sys.exit(0 if b'app.worker' in open('/proc/1/cmdline','rb').read() else 1)"], interval = 15, timeout = 3, retries = 3, startPeriod = 60 }
     stopTimeout = 120
     logConfiguration = {
