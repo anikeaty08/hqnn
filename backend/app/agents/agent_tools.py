@@ -1,0 +1,85 @@
+# NOTE: deliberately no `from __future__ import annotations` (the Agents SDK resolves type hints from this module).
+"""The chat agent's action tools as SDK function tools, behind the permission gate (gate.py).
+
+In "normal" mode a call that is not yet approved does not run: it raises an approval card for the user and tells
+the model to stop and wait. In "auto" mode it runs. In plan mode and plain chat these tools are not offered at all."""
+
+import json
+import time
+from typing import Optional
+
+from agents import RunContextWrapper, function_tool
+
+from app.agents import actions, gate
+from app.agents.context import AppContext
+from app.agents.steps import arg_summary, result_summary
+from app.agents.tool_impl import _short
+from app.core.errors import AppError
+
+TITLES = {"generate_candidates": "Generate candidate molecules", "dock_molecules": "Dock molecules", "save_to_project": "Save molecules to the project"}
+
+
+def _dump(res: dict) -> str:
+    return json.dumps(res, default=str)
+
+
+async def act_call(ctx: AppContext, name: str, args: dict) -> dict:
+    """Run one action through the gate. The result is what the model reads next."""
+    t0 = time.perf_counter()
+    if gate.decide(ctx.agent_mode, name, args, ctx.approved) == "ask":
+        if ctx.emit is not None:
+            await ctx.emit("chat.approval", {"tool": name, "title": TITLES[name], "args": _short(args), "full_args": args})
+        res = {"status": "awaiting_approval", "message": "The user must approve this action first and has been asked. Tell them in one sentence what you would do, then stop. Do not call this tool again until they approve."}
+    else:
+        try:
+            res = await actions.ACTIONS[name](ctx, **args)
+        except AppError as exc:
+            res = {"error": exc.code, "message": exc.message}
+        except TypeError as exc:
+            res = {"error": "bad_arguments", "message": str(exc)}
+    ms = int((time.perf_counter() - t0) * 1000)
+    ctx.tool_results.append(json.dumps({k: v for k, v in res.items() if k != "message"}, default=str))
+    ctx.tool_log.append({"tool": name, "args": _short(args), "detail": arg_summary(args), "result": result_summary(res), "ok": not res.get("error"), "ms": ms})
+    return res
+
+
+@function_tool
+async def generate_candidates(ctx: RunContextWrapper[AppContext], seed_smiles: Optional[str] = None, scaffold_smiles: Optional[str] = None,
+                              constraint_set_id: Optional[str] = None, count: int = 100, rounds: int = 5) -> str:
+    """Start a candidate generation job: new molecules around a seed or a kept scaffold, scored against the project's constraints. Returns a job id at once.
+
+    Args:
+        seed_smiles: SMILES of the molecule to generate analogues of.
+        scaffold_smiles: SMILES of a core to keep while varying the rest (use instead of a seed).
+        constraint_set_id: Optional constraint set id; omit to use the project's first preset.
+        count: How many candidates to aim for (max 500).
+        rounds: Design rounds (max 10).
+    """
+    return _dump(await act_call(ctx.context, "generate_candidates", {"seed_smiles": seed_smiles, "scaffold_smiles": scaffold_smiles, "constraint_set_id": constraint_set_id, "count": count, "rounds": rounds}))
+
+
+@function_tool
+async def dock_molecules(ctx: RunContextWrapper[AppContext], pdb_id: str, smiles: Optional[list[str]] = None, stage: str = "shortlisted", top_k: int = 5) -> str:
+    """Dock molecules into a protein structure with AutoDock Vina. Returns a job id at once.
+
+    Args:
+        pdb_id: The 4-character PDB id of the target structure.
+        smiles: Molecules to dock; omit to dock the project's molecules at `stage`.
+        stage: Project stage to take molecules from when smiles is omitted.
+        top_k: At most this many molecules (max 20).
+    """
+    return _dump(await act_call(ctx.context, "dock_molecules", {"pdb_id": pdb_id, "smiles": smiles, "stage": stage, "top_k": top_k}))
+
+
+@function_tool
+async def save_to_project(ctx: RunContextWrapper[AppContext], smiles: list[str], stage: str = "shortlisted") -> str:
+    """Save molecules to the current project and set their stage on the Discovery Board.
+
+    Args:
+        smiles: SMILES of the molecules to save (max 50).
+        stage: One of new, screened, shortlisted, docked, lead.
+    """
+    return _dump(await act_call(ctx.context, "save_to_project", {"smiles": smiles, "stage": stage}))
+
+
+ACTION_TOOLS = [generate_candidates, dock_molecules, save_to_project]

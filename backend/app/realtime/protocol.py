@@ -38,6 +38,7 @@ class ChatSend(BaseModel):
     edit_of: uuid.UUID | None = None  # editing: a new version beside this message, not a reply to it
     project_id: uuid.UUID | None = None  # a new chat started inside a project; ignored for an existing chat
     agent_mode: Literal["normal", "plan", "auto"] | None = None  # None = plain chat; otherwise the agent, in this permission mode
+    approved: list[dict[str, Any]] = Field(default_factory=list, max_length=10)  # actions the user just approved: [{"tool", "args"}], exactly as the card showed them
 
 
 class ChatEdit(BaseModel):

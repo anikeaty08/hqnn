@@ -129,7 +129,7 @@ def build_guardrails() -> tuple[list[Any], list[Any]]:
     return [input_gr], [output_gr]
 
 
-def build_ask_agent(emit, force_tool: bool = False) -> Any:
+def build_ask_agent(emit, force_tool: bool = False, agent_mode: str | None = None) -> Any:
     # include_usage=True matters: a streamed model call reports no token counts unless asked, and the
     # usage meter, the daily cap and any subscription allowance are all built on those counts.
     configure_sdk()
@@ -137,11 +137,18 @@ def build_ask_agent(emit, force_tool: bool = False) -> Any:
 
     ins, outs = build_guardrails()
 
+    mode_text = {"normal": instructions.AGENT_NORMAL, "auto": instructions.AGENT_AUTO, "plan": instructions.AGENT_PLAN}.get(agent_mode or "", "")
+    tools = build_tools()
+    if agent_mode in ("normal", "auto"):
+        from app.agents.agent_tools import ACTION_TOOLS
+
+        tools = [*tools, *ACTION_TOOLS]  # offered only in these modes: in plan mode and plain chat the action tools do not exist
+
     def dynamic_instructions(ctx: RunContextWrapper[AppContext], agent) -> str:
-        return instructions.ASK + ctx.context.extra_instructions
+        return instructions.ASK + mode_text + ctx.context.extra_instructions
 
     return Agent[AppContext](
-        name="Ask", instructions=dynamic_instructions, model=model(), model_settings=ModelSettings(temperature=0.2, include_usage=True, tool_choice="required" if force_tool else None), tools=build_tools(),
+        name="Agent" if agent_mode else "Ask", instructions=dynamic_instructions, tools=tools, model=model(), model_settings=ModelSettings(temperature=0.2, include_usage=True, tool_choice="required" if force_tool else None),
         input_guardrails=ins, output_guardrails=outs, output_type=AskAnswer, hooks=build_hooks(emit),
     )  # fmt: skip
 

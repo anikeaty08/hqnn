@@ -1,0 +1,95 @@
+"""The chat agent's permission gate: which mode may run which action, and who is even shown the action tools."""
+
+import uuid
+
+import pytest
+
+from app.agents import actions, gate
+from app.agents.context import AppContext
+
+ARGS = {"seed_smiles": "CC(=O)Oc1ccccc1C(=O)O", "count": 50}
+
+
+def test_reads_are_never_gated():
+    for mode in (None, "normal", "plan", "auto"):
+        assert gate.decide(mode, "predict_properties", {}, []) == "run"
+
+
+@pytest.mark.parametrize("mode,expected", [(None, "ask"), ("plan", "ask"), ("normal", "ask"), ("auto", "run"), ("bogus", "ask")])
+def test_an_unapproved_action(mode, expected):
+    assert gate.decide(mode, "generate_candidates", ARGS, []) == expected
+
+
+def test_an_approval_covers_exactly_what_was_shown():
+    ok = [gate.fingerprint("generate_candidates", ARGS)]
+    assert gate.decide("normal", "generate_candidates", ARGS, ok) == "run"
+    assert gate.decide("normal", "generate_candidates", {**ARGS, "count": 500}, ok) == "ask"  # different arguments: not approved
+    assert gate.decide("normal", "dock_molecules", ARGS, ok) == "ask"  # a different tool: not approved
+    assert gate.decide("plan", "generate_candidates", ARGS, ok) == "ask"  # approvals mean nothing in plan mode
+
+
+def test_only_normal_and_auto_are_offered_action_tools():
+    assert gate.offered_actions(None) == frozenset()
+    assert gate.offered_actions("plan") == frozenset()
+    assert gate.offered_actions("normal") == gate.ACTION_TOOLS == gate.offered_actions("auto")
+
+
+def test_the_sdk_toolset_by_mode():
+    from app.agents.wiring import build_ask_agent
+
+    names = lambda mode: {t.name for t in build_ask_agent(lambda *_: None, agent_mode=mode).tools}  # noqa: E731
+    assert not names(None) & gate.ACTION_TOOLS
+    assert not names("plan") & gate.ACTION_TOOLS
+    assert names("normal") >= gate.ACTION_TOOLS and names("auto") >= gate.ACTION_TOOLS
+
+
+async def _run(mode, approved, monkeypatch):
+    from app.agents.agent_tools import act_call
+
+    started = []
+
+    async def fake(ctx, **kw):
+        started.append(kw)
+        return {"status": "started", "job_id": "j1"}
+
+    monkeypatch.setitem(actions.ACTIONS, "generate_candidates", fake)
+    events = []
+
+    async def emit(kind, payload):
+        events.append((kind, payload))
+
+    ctx = AppContext(uuid.uuid4(), uuid.uuid4(), agent_mode=mode)
+    ctx.approved = approved
+    ctx.emit = emit
+    res = await act_call(ctx, "generate_candidates", ARGS)
+    return res, started, events, ctx
+
+
+async def test_normal_mode_asks_and_does_not_run(monkeypatch):
+    res, started, events, ctx = await _run("normal", [], monkeypatch)
+    assert res["status"] == "awaiting_approval" and not started
+    assert events and events[0][0] == "chat.approval" and events[0][1]["tool"] == "generate_candidates"
+    assert events[0][1]["full_args"] == ARGS  # the card carries exactly what an approval will cover
+
+
+async def test_normal_mode_runs_once_approved(monkeypatch):
+    res, started, events, ctx = await _run("normal", [gate.fingerprint("generate_candidates", ARGS)], monkeypatch)
+    assert res["status"] == "started" and started == [ARGS] and not events
+
+
+async def test_auto_mode_runs_without_asking(monkeypatch):
+    res, started, events, _ = await _run("auto", [], monkeypatch)
+    assert res["status"] == "started" and started and not events
+
+
+async def test_plan_mode_never_runs_even_if_called(monkeypatch):
+    res, started, _, _ = await _run("plan", [gate.fingerprint("generate_candidates", ARGS)], monkeypatch)
+    assert res["status"] == "awaiting_approval" and not started
+
+
+async def test_an_action_needs_a_project():
+    ctx = AppContext(uuid.uuid4(), None, agent_mode="auto")
+    from app.agents.agent_tools import act_call
+
+    res = await act_call(ctx, "save_to_project", {"smiles": ["CCO"], "stage": "shortlisted"})
+    assert res["error"] == "invalid"

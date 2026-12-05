@@ -16,7 +16,7 @@ from typing import Any, Protocol
 
 from sqlalchemy import func, select
 
-from app.agents import guardrails, instructions, relevance
+from app.agents import gate, guardrails, instructions, relevance
 from app.agents.context import AppContext
 from app.agents.memory import MemoryService, format_for_instructions, memory_store
 from app.services import usage as usage_service
@@ -60,7 +60,7 @@ class SdkRunner:
 
         ctx.emit = collect  # tools (update_plan) push events into this turn's stream
 
-        agent = build_ask_agent(collect, force_tool=ctx.force_tool)
+        agent = build_ask_agent(collect, force_tool=ctx.force_tool, agent_mode=ctx.agent_mode)
         if stricter:
             ctx.extra_instructions += "\n\n" + guardrails.STRICT_RETRY
         streamer = guardrails.JsonTextStreamer()
@@ -82,6 +82,8 @@ class SdkRunner:
                         yield "tool_call", p
                     elif k == "chat.plan":
                         yield "plan", p["items"]
+                    elif k == "chat.approval":
+                        yield "approval", p
             final = result.final_output
             usage = result.context_wrapper.usage
             yield "usage", (usage.input_tokens, usage.output_tokens)
@@ -145,7 +147,7 @@ class AskService:
             return cs.id, cs.project_id, cs.agent_mode
 
     async def send(self, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None, out,
-                   parent_id: uuid.UUID | None = None, edit_of: uuid.UUID | None = None, agent_mode: str | None = None) -> dict:
+                   parent_id: uuid.UUID | None = None, edit_of: uuid.UUID | None = None, agent_mode: str | None = None, approved: list[dict] | None = None) -> dict:
         """Run one turn. `out(frame: dict)` pushes frames to the user's socket (token streaming goes
         straight to the socket this task holds; it does not need NOTIFY)."""
         usage_service.current_user.set(user_id)  # the relevance check and the turn record their tokens to this user
@@ -171,6 +173,7 @@ class AskService:
             return {"message_id": str(mid), "refused": True}
 
         ctx = AppContext(user_id, project_id, session_id=sid, mode="ask", agent_mode=agent_mode, has_subject=loaded is not None)
+        ctx.approved = [gate.fingerprint(str(a.get("tool", "")), a.get("args") or {}) for a in (approved or []) if isinstance(a, dict)] if agent_mode == "normal" else []
         ctx.trusted_context = [text, json.dumps((loaded or {}).get("summary", {}), default=str), *facts, instructions.REFERENCE_SHEET,
                                *(project.trusted() if project else [])]  # fmt: skip
         ctx.extra_instructions = format_subject(loaded) and "\n\n" + format_subject(loaded)
@@ -190,6 +193,8 @@ class AskService:
                         elif kind == "tool_call":
                             rec.tool(val.get("tool", ""))
                             await out({"type": "chat.tool_call", "session_id": str(sid), **val})
+                        elif kind == "approval":
+                            await out({"type": "chat.approval", "session_id": str(sid), **val})
                         elif kind == "plan":
                             rec.plan(val)
                             await out({"type": "chat.plan", "session_id": str(sid), "items": val})

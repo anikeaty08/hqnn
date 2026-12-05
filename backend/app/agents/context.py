@@ -15,6 +15,7 @@ class AppContext:
     session_id: uuid.UUID | None = None
     agent_run_id: uuid.UUID | None = None
     mode: str = "ask"  # ask | discovery
+    approved: list[str] = field(default_factory=list)  # fingerprints (gate.fingerprint) of actions the user approved this turn
     agent_mode: str | None = None  # normal | plan | auto when the user switched the agent on; None for a plain chat
     tool_results: list[str] = field(default_factory=list)  # for the output guardrail: numbers must trace here
     citations: list[dict] = field(default_factory=list)
