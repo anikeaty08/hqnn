@@ -32,6 +32,7 @@ def test_dispatch_submits_one_batch_job_per_valid_heavy_message():
         "jobQueue": "heavy-q",
         "jobDefinition": "heavy-def",
         "parameters": {"JOB_ID": str(job_id)},
+        "containerOverrides": {"environment": [{"name": "JOB_ID", "value": str(job_id)}]},
     }]
 
 

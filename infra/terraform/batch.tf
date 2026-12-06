@@ -44,7 +44,7 @@ resource "aws_security_group" "batch" {
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
-    cidr_blocks = [aws_vpc.main.cidr_block]
+    cidr_blocks = ["0.0.0.0/0"] # through the NAT gateway: the ECS service the server must join, and RCSB for protein structures
   }
   egress {
     from_port   = 5432
@@ -61,8 +61,8 @@ resource "aws_batch_compute_environment" "cpu_spot" {
   compute_resources {
     type                = "EC2" # the organization this account belongs to denies Spot instances; on-demand ones start only while a job waits
     allocation_strategy = "BEST_FIT_PROGRESSIVE"
-    min_vcpus           = 0 # scaled to zero when idle
-    desired_vcpus       = 0
+    min_vcpus           = 2 # one 2-vCPU server always running, so docking and training start at once with no cold start
+    desired_vcpus       = 2
     max_vcpus           = 8 # this account is on the AWS Free Plan: only 2-vCPU free-tier server types can be launched
     instance_type       = var.batch_instance_types
     instance_role       = aws_iam_instance_profile.batch.arn
@@ -111,7 +111,7 @@ resource "aws_batch_job_definition" "heavy_worker" {
     ]
     environment = concat(local.common_env, [{ name = "DB_HOST", value = local.db_host }])
     secrets     = local.db_url_secret
-    command     = ["sh", "-c", "export DATABASE_URL=\"postgresql+asyncpg://$(python -c 'import json,os;d=json.loads(os.environ[\"DB_SECRET\"]);print(d[\"username\"]+\":\"+d[\"password\"])')@$DB_HOST:5432/hqnn\" && exec python -m app.worker --queue heavy --job-id Ref::JOB_ID"]
+    command     = ["sh", "-c", "export DATABASE_URL=\"postgresql+asyncpg://$(python -c 'import json,os;d=json.loads(os.environ[\"DB_SECRET\"]);print(d[\"username\"]+\":\"+d[\"password\"])')@$DB_HOST:5432/hqnn\" && exec python -m app.worker --queue heavy --job-id \"$JOB_ID\""]
     logConfiguration = {
       logDriver = "awslogs"
       options   = { awslogs-group = aws_cloudwatch_log_group.worker.name, awslogs-region = var.region, awslogs-stream-prefix = "heavy" }

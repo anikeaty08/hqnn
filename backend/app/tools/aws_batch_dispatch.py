@@ -26,6 +26,7 @@ def dispatch_records(event: dict, batch_client, job_queue: str, job_definition: 
                 jobQueue=job_queue,
                 jobDefinition=job_definition,
                 parameters={"JOB_ID": job_id},
+                containerOverrides={"environment": [{"name": "JOB_ID", "value": job_id}]},  # the shell command reads $JOB_ID: Batch does not substitute Ref:: inside sh -c
             )
             if not response.get("jobId"):
                 raise RuntimeError("AWS Batch did not return a job ID")
