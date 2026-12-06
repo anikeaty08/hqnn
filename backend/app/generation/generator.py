@@ -8,6 +8,7 @@ fragments for scratch mode. The `Generator` protocol is what a REINVENT-style po
 from __future__ import annotations
 
 import random
+from functools import lru_cache
 from typing import Protocol
 
 from rdkit import Chem, RDLogger
@@ -102,20 +103,31 @@ def mutate(smiles: str, rng: random.Random, tries: int = 8) -> str | None:
     return None
 
 
-def crossover(a: str, b: str, rng: random.Random, max_tries: int = 20) -> str | None:
-    """BRICS recombination of fragments from both parents."""
-    ma, mb = Chem.MolFromSmiles(a), Chem.MolFromSmiles(b)
-    if ma is None or mb is None:
-        return None
-    frags = sorted(BRICS.BRICSDecompose(ma) | BRICS.BRICSDecompose(mb))
+@lru_cache(maxsize=4096)
+def _fragments(smiles: str) -> frozenset[str]:
+    """BRICS fragments of one molecule, computed once per molecule (the same parents are crossed many times a round)."""
+    mol = Chem.MolFromSmiles(smiles)
+    return frozenset(BRICS.BRICSDecompose(mol)) if mol is not None else frozenset()
+
+
+MAX_POOL_FRAGMENTS = 8  # BRICSBuild's work grows quickly with the pool; a larger one adds time, not variety
+CROSSOVER_TRIES = 8
+
+
+def crossover(a: str, b: str, rng: random.Random, max_tries: int = CROSSOVER_TRIES) -> str | None:
+    """BRICS recombination of fragments from both parents. One level of recombination from two or three fragments:
+    deeper builds cost ten times more for the same kind of molecule."""
+    frags = sorted(_fragments(a) | _fragments(b))
     if len(frags) < 2:
         return None
-    pool = [Chem.MolFromSmiles(f) for f in frags]
-    pool = [p for p in pool if p is not None]
+    pool = [p for p in (Chem.MolFromSmiles(f) for f in frags) if p is not None]
     rng.shuffle(pool)
+    pool = pool[:MAX_POOL_FRAGMENTS]
+    if len(pool) < 2:
+        return None
     for _ in range(max_tries):
         try:
-            builder = BRICS.BRICSBuild(pool[: rng.randint(2, min(4, len(pool)))], maxDepth=2, scrambleReagents=False)  # we shuffle with our own rng: BRICS would use the global one and break reproducibility
+            builder = BRICS.BRICSBuild(pool[: rng.randint(2, min(3, len(pool)))], maxDepth=1, scrambleReagents=False)  # we shuffle with our own rng: BRICS would use the global one
             m = next(builder, None)
         except Exception:  # noqa: BLE001
             continue

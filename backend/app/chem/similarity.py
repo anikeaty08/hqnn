@@ -32,10 +32,16 @@ def _library() -> list[tuple[str, str, object]]:
     return out
 
 
+@lru_cache
+def _fingerprints() -> list:
+    return [f for _, _, f in _library()]
+
+
 def nearest(smiles: str, k: int = 5, min_similarity: float = 0.0) -> list[Neighbour]:
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         return []
-    fp = _gen.GetFingerprint(mol)
-    scored = [Neighbour(n, s, DataStructs.TanimotoSimilarity(fp, f)) for n, s, f in _library()]
-    return sorted((x for x in scored if x.similarity >= min_similarity), key=lambda x: -x.similarity)[:k]
+    lib = _library()
+    sims = DataStructs.BulkTanimotoSimilarity(_gen.GetFingerprint(mol), _fingerprints())  # one C++ pass instead of a Python call per library molecule
+    order = sorted((i for i, v in enumerate(sims) if v >= min_similarity), key=lambda i: -sims[i])[:k]
+    return [Neighbour(lib[i][0], lib[i][1], sims[i]) for i in order]

@@ -95,3 +95,4 @@ frontend/e2e/out/
 frontend/e2e/out-local/
 frontend/e2e/out-features/
 qa/sweep-results.json
+frontend/e2e/out-walk/
