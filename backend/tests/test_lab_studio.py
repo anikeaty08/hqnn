@@ -548,3 +548,20 @@ async def test_predict_tool_never_returns_empty_when_the_model_guesses_a_wrong_p
     assert list(right["molecules"][0]["computed_exactly"]) == ["mol_weight"] and "unknown_properties" not in right["molecules"][0]
     mixed = await safe_call(ctx, "predict_properties", {"smiles": ["CCO"], "properties": ["mol_weight", "bogus"]})
     assert list(mixed["molecules"][0]["computed_exactly"]) == ["mol_weight"] and mixed["molecules"][0]["unknown_properties"] == ["bogus"]
+
+
+async def test_training_fetches_the_prepared_dataset_from_storage_once(tmp_path):
+    from app.clients.storage import LocalStorage
+    from app.jobs.handlers.training import PREPARED_FILES, PREPARED_KEY_PREFIX, ensure_prepared
+
+    store = LocalStorage(str(tmp_path / "bucket"), "secret")
+    target = tmp_path / "prepared"
+    with pytest.raises(Invalid, match="not installed"):  # nothing published yet: a plain message, not a crash
+        await ensure_prepared(store, target)
+    for name in PREPARED_FILES:
+        await store.put(PREPARED_KEY_PREFIX + name, name.encode())
+    await ensure_prepared(store, target)
+    assert {p.name for p in target.iterdir()} == set(PREPARED_FILES)
+    assert (target / "features.npz").read_bytes() == b"features.npz"
+    await store.delete(PREPARED_KEY_PREFIX + "molecules.csv.gz")
+    await ensure_prepared(store, target)  # already on disk: no second download, no error

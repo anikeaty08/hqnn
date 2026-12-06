@@ -37,13 +37,27 @@ def _primary(metrics: dict, prop: str) -> float | None:
     return (metrics.get(prop) or {}).get(PRIMARY_METRIC[kind])
 
 
+PREPARED_FILES = ("molecules.csv.gz", "features.npz", "manifest.json")
+PREPARED_KEY_PREFIX = "datasets/prepared/"  # where the prepared dataset is published in the app's storage bucket
+
+
+async def ensure_prepared(storage, prepared_dir: Path) -> None:
+    """The prepared training dataset (38 MB), fetched from storage the first time a worker needs it."""
+    if (prepared_dir / "molecules.csv.gz").exists():
+        return
+    if not await storage.exists(PREPARED_KEY_PREFIX + "molecules.csv.gz"):
+        raise Invalid("Training needs the prepared molecule dataset, and it is not installed on this server.")
+    prepared_dir.mkdir(parents=True, exist_ok=True)
+    for name in sorted(PREPARED_FILES, key=lambda n: n == "molecules.csv.gz"):  # molecules.csv.gz last: its presence means the set is complete
+        (prepared_dir / name).write_bytes(await storage.get(PREPARED_KEY_PREFIX + name))
+
+
 @handles("training")
 async def run(ctx: JobContext) -> dict:
     lab = LabConfig(**ctx.payload["lab"])
     lab.validate()
     prepared_dir = Path(get_settings().prepared_dir)
-    if not (prepared_dir / "molecules.csv.gz").exists():
-        raise Invalid("Training needs the prepared molecule dataset, and it is not installed on this server.")
+    await ensure_prepared(ctx.storage, prepared_dir)
     prepared = load_prepared(prepared_dir)
     if lab.backend == "real_hardware":  # a small demonstration subset only
         import numpy as np
