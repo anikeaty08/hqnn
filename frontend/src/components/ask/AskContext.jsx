@@ -22,7 +22,7 @@ export function AskProvider({ children }) {
   const params = useSearchParams();
   const router = useRouter();
   const toast = useToast();
-  const { projects } = useWorkspace();
+  const { projects, project: activeProject } = useWorkspace();
   const sessions = useApi('/chat/sessions');
   const sid = params.get('c');
   const [pref, setPref] = useState(null); // the agent mode a new chat starts in: the last one the user chose
@@ -143,7 +143,7 @@ export function AskProvider({ children }) {
   const shown = chat.live ? path.slice(0, chat.live.parent ? path.findIndex((p) => p.m.id === chat.live.parent) + 1 : 0) : path;
 
   const session = (sessions.data || []).find((c) => c.id === sid) || null;
-  const projectId = session?.project_id || (session ? null : projectParam); // a stored chat's project wins over the URL
+  const projectId = session?.project_id || (session ? null : projectParam || activeProject?.id || null); // a stored chat's project wins; a new chat starts in the project selected in the header
   const project = projectId ? (projects || []).find((p) => p.id === projectId) || { id: projectId, name: session?.project_name || 'Project' } : null;
 
   const session0 = (sessions.data || []).find((c) => c.id === sid) || null;
