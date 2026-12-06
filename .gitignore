@@ -99,3 +99,4 @@ frontend/e2e/out-walk/
 qa/_*.sh
 qa/_*.py
 qa/_*.ps1
+frontend/e2e/out-live/
