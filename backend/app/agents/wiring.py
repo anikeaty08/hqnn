@@ -118,7 +118,7 @@ def build_guardrails() -> tuple[list[Any], list[Any]]:
     return [input_gr], [output_gr]
 
 
-def build_ask_agent(emit, force_tool: bool = False, agent_mode: str | None = None) -> Any:
+def build_ask_agent(emit, force_tool: bool | str = False, agent_mode: str | None = None) -> Any:
     # include_usage=True matters: a streamed model call reports no token counts unless asked, and the
     # usage meter, the daily cap and any subscription allowance are all built on those counts.
     configure_sdk()
@@ -139,6 +139,6 @@ def build_ask_agent(emit, force_tool: bool = False, agent_mode: str | None = Non
         return instructions.ASK + mode_text + ctx.context.extra_instructions
 
     return Agent[AppContext](
-        name="Agent" if agent_mode else "Ask", instructions=dynamic_instructions, tools=tools, model=model(), model_settings=ModelSettings(temperature=0.2, include_usage=True, tool_choice="required" if force_tool else None),
+        name="Agent" if agent_mode else "Ask", instructions=dynamic_instructions, tools=tools, model=model(), model_settings=ModelSettings(temperature=0.2, include_usage=True, tool_choice=(force_tool if isinstance(force_tool, str) else "required") if force_tool else None),
         input_guardrails=ins, output_guardrails=outs, output_type=AskAnswer, hooks=build_hooks(emit),
     )  # fmt: skip

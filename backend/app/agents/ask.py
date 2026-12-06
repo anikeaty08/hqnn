@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any, Protocol
@@ -44,6 +45,14 @@ class AskRunner(Protocol):
         ...
 
 
+_TASK_WORDS = re.compile(r"\b(find|generate|design|dock|screen|train|report|compare|optimi[sz]e|analy[sz]e|rank|shortlist|improve|suggest|propose|plan|build|run)\b", re.I)
+
+
+def wants_a_plan(text: str) -> bool:
+    """Plan mode owes a task list for a real task, not for "hii" or a one-line question."""
+    return len(text.split()) >= 5 and bool(_TASK_WORDS.search(text))
+
+
 class SdkRunner:
     """Production runner on the OpenAI Agents SDK (Claude on Bedrock through LiteLLM)."""
 
@@ -60,7 +69,9 @@ class SdkRunner:
 
         ctx.emit = collect  # tools (update_plan) push events into this turn's stream
 
-        agent = build_ask_agent(collect, force_tool=ctx.force_tool, agent_mode=ctx.agent_mode)
+        # Plan mode on a real task: the first thing it does is write the task list (the SDK returns to automatic after one tool call).
+        first_plan = ctx.agent_mode == "plan" and not ctx.plan and wants_a_plan(user_text)
+        agent = build_ask_agent(collect, force_tool="update_plan" if first_plan else ctx.force_tool, agent_mode=ctx.agent_mode)
         if stricter:
             ctx.extra_instructions += "\n\n" + guardrails.STRICT_RETRY
         streamer = guardrails.JsonTextStreamer()
@@ -240,7 +251,7 @@ class AskService:
                 ctx.tool_results = ctx.tool_results  # keep what tools returned; the retry may use it
                 continue
             if answer is not None:
-                if ctx.agent_mode == "plan" and not ctx.plan and attempt < 2:  # plan mode owes a task list: no list, no answer
+                if ctx.agent_mode == "plan" and not ctx.plan and attempt < 2 and wants_a_plan(text):  # plan mode owes a task list: no list, no answer
                     log.info("ask: plan mode answered without a task list; retrying")
                     ctx.extra_instructions += "\n\nYou have not written the task list. Call update_plan now with every step pending, then give your short answer."
                     ctx.force_tool = True

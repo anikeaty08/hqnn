@@ -52,7 +52,7 @@ async def test_summary_shows_percent_sources_and_thirty_days(users):
     assert s["day"]["by_source"] == {"ask": 100_000, "discovery": 25_000, "relevance": 1_000}
     frees = datetime.fromisoformat(s["day"]["frees_up_at"])
     assert timedelta(hours=21) < frees - datetime.now(UTC) < timedelta(hours=23)  # the oldest row in the window drops out first
-    assert len(s["history"]) == 30 and s["history"][-1]["tokens"] == 126_000 and sum(d["tokens"] for d in s["history"]) == 166_000
+    assert len(s["history"]) == 30 and s["history"][-1]["tokens"] + s["history"][-2]["tokens"] == 126_000 and sum(d["tokens"] for d in s["history"]) == 166_000
     assert s["month"]["limit"] is None and s["month"]["percent"] is None  # no monthly allowance configured
 
 

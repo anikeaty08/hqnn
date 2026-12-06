@@ -170,3 +170,11 @@ async def test_write_report_saves_a_pdf_to_the_project(users):
     assert rep.title == "Aspirin analogues" and rep.pdf_s3_uri and rep.content["findings"][0]["facts"] == {"logS": "-1.39"}
     with pytest.raises(Exception):
         await actions.write_report(ctx, "Empty", "", [])
+
+
+def test_plan_mode_only_owes_a_task_list_for_a_real_task():
+    from app.agents.ask import wants_a_plan
+
+    assert wants_a_plan("Find 5 candidates similar to aspirin with better solubility")
+    assert wants_a_plan("generate analogues of aspirin and dock the best 3")
+    assert not wants_a_plan("hii") and not wants_a_plan("what is logP?") and not wants_a_plan("thanks, that helps")
