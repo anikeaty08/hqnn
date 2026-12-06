@@ -413,3 +413,13 @@ async def test_a_structure_the_models_refuse_gets_an_explanation_not_a_fake_repo
     assert not any("rejected" in w or "no production" in w for w in rep["warnings"])  # no misleading warnings
     ok = (await client.post("/predict", json={"smiles": "CCO"}, headers=A)).json()
     assert ok["rejection"] is None and ok["similar_drugs"]
+
+
+async def test_3d_structure_endpoint_returns_a_molblock_and_rejects_bad_input(client):
+    ok = await client.get("/molecules/3d", params={"smiles": "CC(=O)Oc1ccccc1C(=O)O"}, headers=A)
+    assert ok.status_code == 200
+    block = ok.json()["mol_block"]
+    assert "V2000" in block and block.count("\n") > 20  # aspirin with its hydrogens: 21 atoms
+    assert (await client.get("/molecules/3d", params={"smiles": "not-a-molecule"}, headers=A)).status_code == 422
+    assert (await client.get("/molecules/3d", params={"smiles": "C" * 500}, headers=A)).status_code == 422
+    assert (await client.get("/molecules/3d", params={"smiles": "CCO"})).status_code in (401, 403)

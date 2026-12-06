@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 
 from sqlalchemy import select
@@ -92,4 +93,15 @@ class DockingService:
         pose = (await self.storage.get(key_from_uri(run.pose_uri))).decode()
         center = (run.box or {}).get("center")
         receptor = prep.pocket_pdb(await fetch_pdb(run.pdb_id), center) if center else ""
-        return {"id": str(run.id), "pdb_id": run.pdb_id, "pose_pdb": pose, "receptor_pdb": receptor, "box": run.box, "best_score": run.best_score, "contacts": run.contacts}
+        poses, redock = [], None
+        base = key_from_uri(run.pose_uri).rsplit(".", 1)[0]  # docking/<job>/<molecule>
+        try:
+            poses = json.loads(await self.storage.get(base + ".poses.json"))
+        except Exception:  # noqa: BLE001 - runs from before all poses were kept have only the best one
+            poses = [{"rank": 1, "score": run.best_score, "pdb": pose}]
+        try:
+            redock = json.loads(await self.storage.get(base.rsplit("/", 1)[0] + "/redock.json"))
+        except Exception:  # noqa: BLE001
+            redock = None
+        return {"id": str(run.id), "pdb_id": run.pdb_id, "pose_pdb": pose, "poses": poses, "redock": redock, "receptor_pdb": receptor, "box": run.box,
+                "best_score": run.best_score, "contacts": run.contacts}  # fmt: skip

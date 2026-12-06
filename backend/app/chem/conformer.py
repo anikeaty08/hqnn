@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 from rdkit import Chem
 from rdkit.Chem import AllChem
 
@@ -35,3 +37,15 @@ def embed(smiles: str, seed: int = 42, max_attempts: int = 5) -> Chem.Mol:
     return mol
 
 
+MAX_VIEW_ATOMS = 150
+
+
+@lru_cache(maxsize=512)
+def mol_block(smiles: str) -> str:
+    """The relaxed 3D structure as an SDF block, for display. Cached: the same molecule is shown many times."""
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is None:
+        raise ConformerError("cannot parse SMILES")
+    if mol.GetNumHeavyAtoms() > MAX_VIEW_ATOMS:
+        raise ConformerError(f"too large to show in 3D (more than {MAX_VIEW_ATOMS} heavy atoms)")
+    return Chem.MolToMolBlock(embed(smiles))

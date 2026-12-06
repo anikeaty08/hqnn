@@ -65,6 +65,24 @@ async def search_name(name: str, user: User_) -> dict:
     return {"cid": c.cid, "smiles": c.smiles, "formula": c.formula, "iupac_name": c.iupac_name}
 
 
+@router.get("/molecules/3d")
+async def structure_3d(smiles: str, user: User_) -> dict:
+    """A 3D structure (ETKDG + force-field relaxed, hydrogens included) of any valid SMILES, as an SDF block for the in-browser viewer."""
+    import asyncio
+
+    from app.chem import conformer
+    from app.chem.conformer import ConformerError
+
+    smiles = smiles.strip()
+    if not smiles or len(smiles) > 400:
+        raise Invalid("give one SMILES of up to 400 characters")
+    try:
+        mol_block = await asyncio.to_thread(conformer.mol_block, smiles)
+    except ConformerError as exc:
+        raise Invalid(str(exc)) from exc
+    return {"smiles": smiles, "mol_block": mol_block}
+
+
 @router.post("/molecules/standardise")
 async def standardise(body: PredictIn, user: User_, db: Db) -> dict:
     m = await MoleculeService(db).get_or_create(body.smiles, body.name)
