@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { TERMINAL, useAction, useJob } from '../../lib/hooks';
-import { date, errorText, short } from '../../lib/format';
+import { date, short } from '../../lib/format';
 import { Btn, Empty, ErrorNote, Panel, Progress, Status, useToast } from './kit';
 import { JobResult } from './JobResult';
 import { useWorkspace } from './workspace';
@@ -97,10 +97,3 @@ export function JobCard({ jobId, title = 'Job', onDone, showResult = true, compa
   );
 }
 
-export function ProjectLink({ id, children }) {
-  return <Link href={`/app/projects/${id}`} className="underline decoration-ink/20 underline-offset-4 hover:decoration-ink">{children}</Link>;
-}
-
-export function errorMessage(err) {
-  return errorText(err);
-}

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
-import { FlipText, useScramble } from './fx';
+import { FlipText } from './fx';
 
 export function Chevron({ className = 'h-3 w-3' }) {
   return (
@@ -46,37 +46,6 @@ export function Button({
       {typeof children === 'string' ? <FlipText text={children} /> : children}
       <Chevron className="pointer-events-none absolute right-3 h-3 w-3 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
     </Tag>
-  );
-}
-
-export function TextLink({ href, children, external = false, className = '' }) {
-  const [ref, run] = useScramble(children);
-  const ext = external ? { target: '_blank', rel: 'noopener noreferrer' } : {};
-  return (
-    <a
-      href={href}
-      {...ext}
-      onMouseEnter={run}
-      onFocus={run}
-      className={`caption group inline-flex items-center gap-2 ${className}`}
-    >
-      <span ref={ref}>{children}</span>
-      <Chevron className="h-3 w-3 transition-transform duration-300 group-hover:translate-x-1" />
-    </a>
-  );
-}
-
-export function CircleArrow({ invert = false, className = '' }) {
-  const hover = invert
-    ? 'group-hover:border-paper group-hover:bg-paper group-hover:text-ink'
-    : 'group-hover:border-ink group-hover:bg-ink group-hover:text-paper';
-  return (
-    <span
-      className={`relative flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-stone transition-colors duration-300 ${hover} ${className}`}
-    >
-      <Chevron className="h-3 w-3 transition-transform duration-500 ease-snap group-hover:translate-x-6" />
-      <Chevron className="absolute h-3 w-3 -translate-x-6 transition-transform duration-500 ease-snap group-hover:translate-x-0" />
-    </span>
   );
 }
 

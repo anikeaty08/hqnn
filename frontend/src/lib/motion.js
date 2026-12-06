@@ -32,12 +32,6 @@ export function initSmoothScroll() {
   return lenisInstance;
 }
 
-export function getLenis() {
-  return lenisInstance;
-}
-
-/** Smooth-scroll to a selector, element or y offset. A pinned element is reached through its
- * pin-spacer, otherwise the scroll would land partway through the pin. */
 export function scrollTo(target) {
   if (typeof window === 'undefined') return;
   let y = target;

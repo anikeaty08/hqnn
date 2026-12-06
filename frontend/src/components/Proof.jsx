@@ -4,7 +4,6 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { FlipText, GridLines, Reveal } from './fx';
-import { Button } from './ui';
 
 if (typeof window !== 'undefined') gsap.registerPlugin(ScrollTrigger);
 
@@ -229,37 +228,3 @@ export function Faq() {
 
 // ── Closing call to action ────────────────────────────────────────────────────────────────────
 
-export function Cta() {
-  const root = useRef(null);
-  useLayoutEffect(() => {
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) return undefined;
-    const ctx = gsap.context(() => {
-      gsap.fromTo('[data-cta-card]', { y: 60, scale: 0.96, opacity: 0 }, {
-        y: 0, scale: 1, opacity: 1, duration: 1.3, ease: 'expo.out',
-        scrollTrigger: { trigger: root.current, start: 'top 82%', once: true },
-      });
-      gsap.to('[data-cta-orb]', { yPercent: -25, ease: 'none', scrollTrigger: { trigger: root.current, start: 'top bottom', end: 'bottom top', scrub: 1 } });
-    }, root);
-    return () => ctx.revert();
-  }, []);
-  return (
-    <section ref={root} className="relative px-5 pb-28 md:px-10 lg:pb-40 xl:px-[120px]">
-      <div data-cta-card className="relative mx-auto max-w-[1200px] overflow-hidden rounded-[28px] bg-sand px-8 py-20 text-center md:px-16 lg:py-28">
-        <div data-cta-orb aria-hidden="true" className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-stone/50 blur-3xl" />
-        <div data-cta-orb aria-hidden="true" className="pointer-events-none absolute -bottom-32 -left-20 h-80 w-80 rounded-full bg-taupe/25 blur-3xl" />
-        <p className="caption relative text-taupe">GET STARTED</p>
-        <h2 className="relative mx-auto mt-8 max-w-[18ch] font-serif text-[clamp(2.2rem,4.6vw,4.2rem)] leading-[1.04] tracking-[-0.02em] text-ink">
-          Bring a molecule. Leave with evidence.
-        </h2>
-        <p className="relative mx-auto mt-6 max-w-md leading-relaxed text-ink/70">
-          Create an account, paste a SMILES string or search a drug by name, and read your first report in a minute.
-        </p>
-        <div className="relative mt-10 flex flex-wrap items-center justify-center gap-4">
-          <Button href="/login">Enter workspace</Button>
-          <Button href="#proof" variant="outline">See the numbers</Button>
-        </div>
-      </div>
-    </section>
-  );
-}
