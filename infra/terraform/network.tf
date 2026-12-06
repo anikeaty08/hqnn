@@ -129,6 +129,12 @@ resource "aws_security_group" "db" {
     protocol        = "tcp"
     security_groups = [aws_security_group.app.id]
   }
+  ingress { # heavy jobs (AWS Batch) save their results in the database
+    from_port       = 5432
+    to_port         = 5432
+    protocol        = "tcp"
+    security_groups = [aws_security_group.batch.id]
+  }
 }
 resource "aws_security_group" "endpoints" {
   name   = "hqnn-endpoints"

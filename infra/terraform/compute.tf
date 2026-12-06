@@ -299,7 +299,7 @@ resource "aws_appautoscaling_target" "worker_cpu" {
   service_namespace  = "ecs"
   resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.worker_cpu.name}"
   scalable_dimension = "ecs:service:DesiredCount"
-  min_capacity       = 0
+  min_capacity       = var.cpu_worker_min  # one always running: no cold start for generation and the like
   max_capacity       = var.cpu_worker_max
 }
 resource "aws_appautoscaling_policy" "worker_cpu" {

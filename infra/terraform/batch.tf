@@ -47,28 +47,20 @@ resource "aws_security_group" "batch" {
     cidr_blocks = [aws_vpc.main.cidr_block]
   }
   egress {
-    from_port       = 5432
-    to_port         = 5432
-    protocol        = "tcp"
-    security_groups = [aws_security_group.db.id]
+    from_port   = 5432
+    to_port     = 5432
+    protocol    = "tcp"
+    cidr_blocks = [aws_vpc.main.cidr_block] # the database is inside the VPC; naming its group would loop with its own ingress rule
   }
-}
-resource "aws_security_group_rule" "db_from_batch" {
-  type                     = "ingress"
-  from_port                = 5432
-  to_port                  = 5432
-  protocol                 = "tcp"
-  security_group_id        = aws_security_group.db.id
-  source_security_group_id = aws_security_group.batch.id
 }
 
 resource "aws_batch_compute_environment" "cpu_spot" {
-  compute_environment_name_prefix = "hqnn-cpu-spot-"
+  compute_environment_name_prefix = "hqnn-cpu-od-"
   type                            = "MANAGED"
   service_role                    = aws_iam_role.batch_service.arn
   compute_resources {
-    type                = "SPOT"
-    allocation_strategy = "SPOT_CAPACITY_OPTIMIZED"
+    type                = "EC2" # the organization this account belongs to denies Spot instances; on-demand ones start only while a job waits
+    allocation_strategy = "BEST_FIT_PROGRESSIVE"
     min_vcpus           = 0 # scaled to zero when idle
     desired_vcpus       = 0
     max_vcpus           = 32

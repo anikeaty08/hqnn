@@ -72,6 +72,11 @@ variable "api_desired_count" {
   default = 2
 }
 
+variable "cpu_worker_min" {
+  type    = number
+  default = 1
+}
+
 variable "cpu_worker_max" {
   type    = number
   default = 6
