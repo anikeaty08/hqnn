@@ -249,9 +249,3 @@ class JobService:
         return len(stale)
 
 
-async def set_progress(db: AsyncSession, job: Job, pct: float, extra: dict | None = None) -> None:
-    job.progress_pct = max(0.0, min(100.0, pct))
-    await emit(db, job.owner_id, "job.progress", {"job_id": str(job.id), "pct": job.progress_pct, **(extra or {})}, job.id)
-
-
-_ = update

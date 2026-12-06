@@ -99,10 +99,6 @@ def ask_tool_names() -> list[str]:
     return [t.name for t in TOOLS.values() if t.ask and t.kind == "read"]
 
 
-def discovery_tool_names() -> list[str]:
-    return [t.name for t in TOOLS.values() if t.discovery]
-
-
 def needs_approval(tool: str, args: dict) -> bool:
     spec = TOOLS.get(tool)
     if spec is None:

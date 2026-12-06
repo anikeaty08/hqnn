@@ -136,10 +136,6 @@ def looks_like_api_key(value: str) -> bool:
     return value.startswith(KEY_PREFIX) and len(value) > 20
 
 
-def constant_time_eq(a: str, b: str) -> bool:
-    return hmac.compare_digest(a.encode(), b.encode())
-
-
 def new_share_token() -> tuple[str, str]:
     token = secrets.token_urlsafe(24)
     return token, hash_secret(token)

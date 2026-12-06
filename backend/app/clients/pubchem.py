@@ -31,12 +31,6 @@ async def lookup_name(name: str, client=None) -> Compound:
     return await _cached_lookup("name", name.lower(), lambda: _lookup_name(name, None))
 
 
-async def lookup_cid(cid: int, client=None) -> Compound:
-    if client is not None:
-        return await _lookup_cid(cid, client)
-    return await _cached_lookup("cid", int(cid), lambda: _lookup_cid(cid, None))
-
-
 async def _cached_lookup(kind: str, ident, fetch) -> Compound:
     """Found compounds are cached for a week; "not found" for an hour, so a typo is not re-sent
     to PubChem on every keystroke but a newly added name shows up soon."""

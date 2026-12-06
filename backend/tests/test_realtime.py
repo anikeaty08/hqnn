@@ -250,7 +250,7 @@ def test_chat_handlers_are_registered_on_the_socket():
     from app.agents import ws_handlers  # noqa: F401
     from app.routers.ws import HANDLERS
 
-    assert {"chat.send", "chat.edit", "chat.delete", "action.confirm", "action.reject"} <= set(HANDLERS)
+    assert {"chat.send", "chat.edit", "chat.delete"} <= set(HANDLERS)
     assert not {h for h in HANDLERS if h.startswith("agent.")}  # the run-based Discovery sockets are gone
 
 

@@ -35,9 +35,3 @@ def embed(smiles: str, seed: int = 42, max_attempts: int = 5) -> Chem.Mol:
     return mol
 
 
-def to_sdf(mol: Chem.Mol) -> str:
-    return Chem.MolToMolBlock(mol) + "$$$$\n"
-
-
-def to_pdb(mol: Chem.Mol) -> str:
-    return Chem.MolToPDBBlock(mol)

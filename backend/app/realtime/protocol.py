@@ -52,23 +52,12 @@ class ChatDelete(BaseModel):
     message_id: uuid.UUID
 
 
-class ActionConfirm(BaseModel):
-    type: Literal["action.confirm"]
-    tool_call_id: uuid.UUID
-
-
-class ActionReject(BaseModel):
-    type: Literal["action.reject"]
-    tool_call_id: uuid.UUID
-
-
 class Pong(BaseModel):
     type: Literal["pong"]
 
 
 Inbound = Annotated[
-    Auth | Resume | JobSubscribe | JobCancel | ChatSend | ChatEdit | ChatDelete | ActionConfirm | ActionReject
-    | Pong,
+    Auth | Resume | JobSubscribe | JobCancel | ChatSend | ChatEdit | ChatDelete | Pong,
     Field(discriminator="type"),
 ]
 _adapter: TypeAdapter = TypeAdapter(Inbound)

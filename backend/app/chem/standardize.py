@@ -18,7 +18,7 @@ class Standardised:
 
 
 def standardise_with_stats(smiles: str, canonical_tautomer: bool = True) -> Standardised:
-    from rdkit import Chem, RDLogger, rdBase
+    from rdkit import Chem, RDLogger
     from rdkit.Chem import Descriptors, inchi
     from rdkit.Chem.MolStandardize import rdMolStandardize
 

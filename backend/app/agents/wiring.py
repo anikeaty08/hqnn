@@ -11,7 +11,6 @@ The SDK is imported lazily so the API/worker start without it when it is not nee
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any, Literal
 
@@ -20,7 +19,6 @@ from pydantic import BaseModel, Field
 from app.agents import guardrails, instructions
 from app.agents.catalog import ask_tool_names
 from app.agents.context import AppContext
-from app.agents.tool_impl import safe_call
 from app.config import get_settings
 
 log = logging.getLogger(__name__)

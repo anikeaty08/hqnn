@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clients.storage import Storage, get_storage
 from app.core.deps import require_project
 from app.core.errors import NotFound
-from app.models.core import Molecule
 from app.models.support import Report
 from app.services import audit
 
@@ -76,21 +75,6 @@ class ReportService:
         await self.db.flush()
         rep.pdf_s3_uri = await self.storage.put(f"reports/{project_id}/{rep.id}.pdf", render_pdf(content), "application/pdf")
         await audit.record(self.db, user_id, "report", rep.id, "create", actor_kind="agent")
-        return rep
-
-    async def molecule_report(self, user_id: uuid.UUID, project_id: uuid.UUID, molecule_id: uuid.UUID, report_dict: dict) -> Report:
-        await require_project(self.db, user_id, project_id, "editor")
-        mol = (await self.db.execute(select(Molecule).where(Molecule.id == molecule_id))).scalar_one_or_none()
-        if mol is None:
-            raise NotFound("molecule not found")
-        preds = [{"step": i + 1, "tool": "predict", "summary": v["name"], "facts": {"value": round(v["value"], 3), "confidence": v["confidence_label"]},
-                  "model_version": _model_version_label(report_dict.get("model_version"))} for i, v in enumerate(report_dict.get("predictions", {}).values())]  # fmt: skip
-        content = {"title": f"Molecule report: {mol.name or mol.canonical_smiles[:40]}", "narrative": f"SMILES {mol.canonical_smiles}", "plan_as_run": [], "findings": preds,
-                   "disclaimer": DISCLAIMER}  # fmt: skip
-        rep = Report(project_id=project_id, created_by=user_id, molecule_id=molecule_id, title=content["title"], content=content)
-        self.db.add(rep)
-        await self.db.flush()
-        rep.pdf_s3_uri = await self.storage.put(f"reports/{project_id}/{rep.id}.pdf", render_pdf(content), "application/pdf")
         return rep
 
     async def get(self, user_id: uuid.UUID, report_id: uuid.UUID) -> tuple[Report, str | None]:

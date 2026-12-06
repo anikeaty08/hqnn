@@ -4,20 +4,11 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.base import utcnow
 from app.models.support import AuditLog
-
-
-def snapshot(obj: Any, fields: tuple[str, ...]) -> dict:
-    out = {}
-    for f in fields:
-        v = getattr(obj, f, None)
-        out[f] = str(v) if isinstance(v, uuid.UUID) or hasattr(v, "isoformat") else v
-    return out
 
 
 async def record(

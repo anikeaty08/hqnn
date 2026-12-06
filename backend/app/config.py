@@ -43,7 +43,6 @@ class Settings(BaseSettings):
     tavily_api_key: str = ""
     brave_api_key: str = ""
     ask_max_turns: int = 8
-    discovery_max_steps: int = 12
 
     # long-term memory backend: "native" (built-in extractor) or "mem0" (the mem0 library on our Postgres)
     memory_backend: Literal["native", "mem0"] = "native"
@@ -56,7 +55,6 @@ class Settings(BaseSettings):
     literature_autogrow: bool = True  # papers found by a live PubMed search are added to the RAG index in the background
     prepared_dir: str = "./data/prepared"  # output of `python -m app.ml.cli build`
     registry_dir: str = ""  # model registry root; default <local_storage_dir>/models
-    mlflow_tracking_uri: str = ""
     redis_url: str = ""  # local Docker: Redis-backed queues; realtime fan-out stays on Postgres NOTIFY everywhere
     # shared cache (app/core/cache.py): ElastiCache in AWS; empty → REDIS_URL; both empty → per-process memory
     cache_url: str = ""

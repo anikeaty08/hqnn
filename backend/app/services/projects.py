@@ -289,13 +289,6 @@ class ProjectService:
         await require_project(self.db, user_id, project_id, "viewer")
         return list((await self.db.execute(select(Target).where(Target.project_id == project_id).order_by(Target.name))).scalars())
 
-    async def get_target(self, user_id: uuid.UUID, target_id: uuid.UUID) -> Target:
-        t = (await self.db.execute(select(Target).where(Target.id == target_id))).scalar_one_or_none()
-        if t is None:
-            raise NotFound("target not found")
-        await require_project(self.db, user_id, t.project_id, "viewer")
-        return t
-
     async def target_workspace(self, user_id: uuid.UUID, project_id: uuid.UUID, target_id: uuid.UUID) -> dict:
         """One permission-checked view of the target's structures and linked research results."""
         from app.models.jobs import DockingRun, GenerationCandidate, GenerationRun, Job, TrainingRun

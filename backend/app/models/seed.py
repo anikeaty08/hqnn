@@ -5,9 +5,7 @@ from __future__ import annotations
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.chem.constraints import PRESETS
 from app.ml.tasks import TASKS
-from app.models.constraints import ConstraintSet
 from app.models.ml import Property
 from app.services.constraints import ConstraintService
 
