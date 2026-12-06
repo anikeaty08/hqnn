@@ -25,6 +25,13 @@ const steps = {
     await p.locator('textarea, input[type="text"]').first().fill('CC(C)Cc1ccc(cc1)C(C)C(=O)O');
     await p.getByRole('button', { name: /predict|run|report/i }).first().click(); await p.waitForTimeout(12000); await snap('predict-1');
   },
+  async studio() { await p.goto(BASE + '/app/studio'); await p.waitForTimeout(3000); await snap('studio'); },
+  async screening() { await p.goto(BASE + '/app/screening'); await p.waitForTimeout(3000); await snap('screening'); },
+  async lab() { await p.goto(BASE + '/app/lab'); await p.waitForTimeout(3000); await snap('lab'); },
+  async jobs() { await p.goto(BASE + '/app/jobs'); await p.waitForTimeout(3000); await snap('jobs'); },
+  async settings() { await p.goto(BASE + '/app/settings'); await p.waitForTimeout(3000); await snap('settings'); await p.evaluate(() => window.scrollTo(0, 99999)); await p.waitForTimeout(500); await snap('settings-bottom'); },
+  async constraints() { await p.goto(BASE + '/app/constraints'); await p.waitForTimeout(3000); await snap('constraints'); },
+  async trash() { await p.goto(BASE + '/app/trash'); await p.waitForTimeout(3000); await snap('trash'); },
 };
 for (const [n, f] of Object.entries(steps)) { if (ONLY.length && !ONLY.includes(n)) continue; try { await f(); console.log('ok', n); } catch (e) { console.log('FAIL', n, String(e).slice(0, 200)); await snap('fail-' + n); } }
 console.log('errors:', errs.length, errs.slice(0, 3).join(' | '));

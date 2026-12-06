@@ -30,7 +30,7 @@ function JobsInner() {
       <PageHeader eyebrow="Workspace" title="Jobs" description="Everything running or finished in the background. Progress updates arrive live; you can close this tab and come back." actions={<Btn variant="outline" onClick={jobs.reload}>Refresh</Btn>} />
       <div className="flex flex-wrap items-center gap-4">
         <Segmented size="sm" value={scope} onChange={setScope} options={[{ value: 'project', label: project ? project.name : 'This project' }, { value: 'all', label: 'All projects' }]} />
-        <Segmented size="sm" value={status} onChange={setStatus} options={[{ value: '', label: 'Any' }, 'queued', 'running', 'awaiting_approval', 'succeeded', 'failed']} />
+        <Segmented size="sm" value={status} onChange={setStatus} options={[{ value: '', label: 'Any' }, { value: 'queued', label: 'Queued' }, { value: 'running', label: 'Running' }, { value: 'awaiting_approval', label: 'Needs approval' }, { value: 'succeeded', label: 'Done' }, { value: 'failed', label: 'Failed' }]} />
       </div>
       {open && <div className="space-y-3"><JobCard jobId={open} title="Job" /><Btn variant="ghost" size="sm" onClick={() => router.replace('/app/jobs')}>Close detail</Btn></div>}
       <Panel caption="Queue" title="All jobs">
@@ -45,6 +45,7 @@ function JobsInner() {
               { key: 'id', label: 'ID', render: (j) => <span className="font-mono text-[12px] text-taupe">{short(j.id)}</span> },
               { key: 'queue', label: 'Queue', render: (j) => <span className="font-mono text-[12px]">{j.queue}</span> },
               { key: 'status', label: 'Status', render: (j) => <Status value={j.status} /> },
+              { key: 'note', label: 'Note', render: (j) => j.status === 'failed' && j.error ? <span className="block max-w-[22rem] truncate text-[12.5px] text-umber" title={j.error}>{j.error.replace(/^[\w.]+(Error|Invalid|Exception):\s*/, '')}</span> : null },
               { key: 'p', label: 'Progress', render: (j) => <span className="font-mono text-[12px]">{Math.round(j.progress_pct || 0)}%</span> },
               { key: 'at', label: 'Created', align: 'right', render: (j) => <span className="text-[13px] text-taupe">{ago(j.created_at)}</span> },
             ]}

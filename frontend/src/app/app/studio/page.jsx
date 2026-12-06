@@ -167,24 +167,12 @@ function StudioInner() {
       <WithProject purpose="design molecules">
         {(project) => (
           <>
-            <Tabs value={tab} onChange={setTab} tabs={[{ value: 'generate', label: 'Generate' }, { value: 'retro', label: 'Retrosynthesis' }, { value: 'open', label: 'Open a run' }]} />
+            <Tabs value={tab} onChange={setTab} tabs={[{ value: 'generate', label: 'Generate' }, { value: 'retro', label: 'Retrosynthesis' }]} />
             {tab === 'generate' && <Generate project={project} />}
             {tab === 'retro' && <Retro project={project} />}
-            {tab === 'open' && <OpenRun />}
           </>
         )}
       </WithProject>
-    </div>
-  );
-}
-
-function OpenRun() {
-  const [id, setId] = useState('');
-  const [open, setOpen] = useState('');
-  return (
-    <div className="space-y-6">
-      <Panel caption="Lookup" title="Open a generation run"><div className="flex max-w-xl gap-2"><Input mono placeholder="run id" value={id} onChange={(e) => setId(e.target.value)} /><Btn disabled={!id.trim()} onClick={() => setOpen(id.trim())}>Open</Btn></div></Panel>
-      {open && <Results runId={open} />}
     </div>
   );
 }
