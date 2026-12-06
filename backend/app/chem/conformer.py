@@ -1,4 +1,4 @@
-"""RDKit 3D conformers for the viewer and the Blender pipeline: ETKDG embedding, MMFF optimisation."""
+"""RDKit 3D conformers for docking: ETKDG embedding, MMFF optimisation."""
 
 from __future__ import annotations
 

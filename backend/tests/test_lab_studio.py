@@ -1,10 +1,6 @@
 import json
 import random
-import shutil
-import subprocess
-import sys
 import uuid
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -274,7 +270,6 @@ async def test_generation_job_end_to_end_with_a_fake_scorer(users, monkeypatch):
     from app.chem import constraints as c
     from app.chem import descriptors
     from app.clients.queue import get_queue
-    from app.jobs import handlers
     from app.jobs import handlers as H
 
     H.register_all()
@@ -392,54 +387,6 @@ async def test_docking_service_validates_target_pdb_and_box(users):
         assert j2.payload["n_ligands"] == 1
         with pytest.raises(NotFound):
             await s.start(users["eve"], pid, mid, pdb_id="1ABC")
-
-
-# ---------------- render ----------------
-def test_render_commands_batches_and_scene():
-    from app.render import pipeline, scene
-
-    s = pipeline.RenderSettings(resolution=512, samples=16, frames=48, gpu=False)
-    c = pipeline.blender_command("blender", Path("s.json"), Path("o"), s, start=1, end=24)
-    assert c[:3] == ["blender", "-b", "-noaudio"] and "--gpu" not in c and c[c.index("--end") + 1] == "24" and "--still" in pipeline.blender_command("b", Path("s"), Path("o"), s, still=True)
-    assert "--gpu" in pipeline.blender_command("b", Path("s"), Path("o"), pipeline.RenderSettings())
-    assert pipeline.ffmpeg_command(Path("f"), Path("o.mp4"))[-1] == "o.mp4" and "libx264" in pipeline.ffmpeg_command(Path("f"), Path("o.mp4"))
-    assert pipeline.frame_batches(50, 24) == [(1, 24), (25, 48), (49, 50)] and pipeline.frame_batches(10, 4, {1, 2, 3, 7}) == [(4, 6), (8, 10)] and pipeline.frame_batches(3, 24, {1, 2, 3}) == []
-    sc = scene.from_smiles("CC(=O)Oc1ccccc1C(=O)O")
-    assert len(sc.atoms) == 21 and sc.radius > 3 and json.loads(sc.to_json())["atoms"][0]["element"] and {a.element for a in sc.atoms} == {"C", "O", "H"}
-    assert any(b[2] == 3 for b in sc.bonds)  # aromatic bonds are flagged
-    with pytest.raises(pipeline.RenderError):
-        pipeline.run([sys.executable, "-c", "import sys; sys.exit(3)"], 10)
-
-
-def test_blender_script_is_valid_python():
-    import ast
-
-    ast.parse((Path(__file__).parents[1] / "app" / "render" / "blender_scene.py").read_text())
-
-
-def test_a_real_blender_render_produces_a_still_and_distinct_turntable_frames(tmp_path):
-    from app.render import pipeline, scene
-
-    blender = shutil.which("blender")
-    if not blender:
-        pytest.skip("Blender is installed only in the heavy/Phase-1 runtime image")
-    (tmp_path / "scene.json").write_text(scene.from_smiles("c1ccccc1O").to_json())
-    out = tmp_path / "out"
-    out.mkdir()
-    settings = pipeline.RenderSettings(resolution=128, samples=4, frames=4, gpu=False)
-    commands = (
-        pipeline.blender_command(blender, tmp_path / "scene.json", out, settings, still=True),
-        pipeline.blender_command(blender, tmp_path / "scene.json", out, settings, start=1, end=2),
-        pipeline.blender_command(blender, tmp_path / "scene.json", out, settings, start=3, end=4),
-    )
-    for command in commands:  # two frame batches, like the checkpointed worker
-        r = subprocess.run(command, capture_output=True, text=True, timeout=300)
-        assert r.returncode == 0, r.stderr[-400:]
-    import hashlib
-
-    assert (out / "still.png").stat().st_size > 1000
-    frames = sorted(out.glob("frame_*.png"))
-    assert len(frames) == 4 and len({hashlib.md5(f.read_bytes()).hexdigest() for f in frames}) == 4
 
 
 # ---------------- literature ----------------

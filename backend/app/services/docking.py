@@ -1,4 +1,4 @@
-"""Docking & 3D: start a docking run, read results, request a Blender render (README section 1)."""
+"""Docking & 3D: start a docking run, read results, read the pose for the 3D viewer."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from app.clients.storage import Storage, get_storage
 from app.core.deps import require_project
 from app.core.errors import Invalid, NotFound
 from app.models.core import Target, TargetStructure
-from app.models.jobs import DockingRun, Job, Render
+from app.models.jobs import DockingRun, Job
 from app.services import audit
 from app.services.jobs import JobService, estimate_cents
 from app.services.molecules import MoleculeService
@@ -93,31 +93,3 @@ class DockingService:
         center = (run.box or {}).get("center")
         receptor = prep.pocket_pdb(await fetch_pdb(run.pdb_id), center) if center else ""
         return {"id": str(run.id), "pdb_id": run.pdb_id, "pose_pdb": pose, "receptor_pdb": receptor, "box": run.box, "best_score": run.best_score, "contacts": run.contacts}
-
-    async def request_render(self, user_id: uuid.UUID, project_id: uuid.UUID, molecule_id: uuid.UUID, docking_run_id: uuid.UUID | None = None,
-                             turntable: bool = True, resolution: int = 720, samples: int = 32) -> tuple[Render, Job]:  # fmt: skip
-        await require_project(self.db, user_id, project_id, "editor")
-        await MoleculeService(self.db).get(molecule_id)
-        if not 256 <= resolution <= 2160 or not 8 <= samples <= 1024:
-            raise Invalid("resolution must be 256–2160 and samples 8–1024")
-        if docking_run_id:
-            d = (await self.db.execute(select(DockingRun).where(DockingRun.id == docking_run_id))).scalar_one_or_none()
-            if d is None or d.molecule_id != molecule_id:
-                raise NotFound("docking run not found for this molecule")
-        settings = {"turntable": turntable, "resolution": resolution, "samples": samples, "frames": 48 if turntable else 0}
-        job = await JobService(self.db).create(user_id, "render", {"molecule_id": str(molecule_id), "docking_run_id": str(docking_run_id) if docking_run_id else None, **settings}, project_id=project_id)  # fmt: skip
-        r = Render(job_id=job.id, molecule_id=molecule_id, docking_run_id=docking_run_id, project_id=project_id, settings=settings)
-        self.db.add(r)
-        await self.db.flush()
-        return r, job
-
-    async def get_render(self, user_id: uuid.UUID, render_id: uuid.UUID) -> dict:
-        r = (await self.db.execute(select(Render).where(Render.id == render_id))).scalar_one_or_none()
-        if r is None or r.project_id is None:
-            raise NotFound("render not found")
-        await require_project(self.db, user_id, r.project_id, "viewer")
-        job = (await self.db.execute(select(Job).where(Job.id == r.job_id))).scalar_one()
-        key = lambda uri: uri.replace("local://", "") if uri.startswith("local://") else uri.split("/", 3)[3]  # noqa: E731
-        return {"id": str(r.id), "status": job.status, "progress_pct": job.progress_pct,
-                "still_url": self.storage.presign_get(key(r.still_uri)) if r.still_uri else None,
-                "video_url": self.storage.presign_get(key(r.video_uri)) if r.video_uri else None}  # fmt: skip

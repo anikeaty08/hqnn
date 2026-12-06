@@ -11,6 +11,7 @@ export function PoseViewer({ runId }) {
   const v = useRef(null);
   const [surface, setSurface] = useState(false);
   const [failed, setFailed] = useState(null);
+  const [recording, setRecording] = useState(false);
   const d = view.data;
 
   useEffect(() => {
@@ -50,6 +51,36 @@ export function PoseViewer({ runId }) {
     viewer.render();
   }, [surface, d]);
 
+  // A short turntable video made right here in the browser: spin the view and record the canvas. Nothing is sent anywhere.
+  const record = () => {
+    const viewer = v.current;
+    const canvas = box.current?.querySelector('canvas');
+    if (!viewer || !canvas || typeof MediaRecorder === 'undefined' || !canvas.captureStream) { setFailed(new Error('Recording is not supported in this browser')); return; }
+    const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+    const rec = new MediaRecorder(canvas.captureStream(30), type ? { mimeType: type, videoBitsPerSecond: 6_000_000 } : undefined);
+    const chunks = [];
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    rec.onstop = () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }));
+      a.download = `pose-${String(runId).slice(0, 8)}-turntable.webm`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      setRecording(false);
+    };
+    setRecording(true);
+    rec.start();
+    const started = performance.now();
+    const spin = (now) => {
+      const t = now - started;
+      if (t >= 6000) { rec.stop(); return; }
+      viewer.rotate(2, 'y', 0);  // 2 degrees a frame, about one turn in 6 seconds
+      viewer.render();
+      requestAnimationFrame(spin);
+    };
+    requestAnimationFrame(spin);
+  };
+
   if (view.error) return <ErrorNote error={view.error} onRetry={view.reload} />;
   if (!d) return <Loading rows={2} />;
   return (
@@ -60,6 +91,7 @@ export function PoseViewer({ runId }) {
         <span>Drag to rotate · scroll to zoom · green is the docked molecule, grey is the protein pocket</span>
         <span className="ml-auto flex gap-2">
           <Btn size="sm" variant="outline" onClick={() => setSurface((s) => !s)}>{surface ? 'Hide surface' : 'Show surface'}</Btn>
+          <Btn size="sm" variant="outline" onClick={record} disabled={recording}>{recording ? 'Recording…' : 'Record turntable'}</Btn>
           <Btn size="sm" variant="outline" onClick={() => { v.current?.zoomTo({ model: 1 }); v.current?.render(); }}>Reset view</Btn>
         </span>
       </div>

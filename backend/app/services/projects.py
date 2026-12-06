@@ -21,7 +21,7 @@ from app.models.support import AuditLog, Report
 from app.services import audit
 
 TRASHABLE = {"project": Project, "project_molecule": ProjectMolecule, "chat_session": ChatSession, "chat_message": ChatMessage, "report": Report}
-COMMENTABLE = ("molecule", "prediction_run", "docking_run", "agent_run", "generation_run", "training_run", "job", "target", "render")
+COMMENTABLE = ("molecule", "prediction_run", "docking_run", "agent_run", "generation_run", "training_run", "job", "target")
 
 
 class ProjectService:

@@ -39,7 +39,6 @@ ai = ["openai-agents[litellm]>=0.2"]
 memory = ["mem0ai>=2.2", "psycopg[binary,pool]>=3.2", "fastembed>=0.4"]
 # Running the trained circuit on IBM Quantum hardware (scripts/ibm_hardware_check.py)
 ibm = ["pennylane-qiskit>=0.38", "qiskit-ibm-runtime>=0.30"]
-render = ["bpy>=4.2"]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "aiosqlite>=0.20", "ruff>=0.6", "mypy>=1.11", "pre-commit>=3.8", "pip-audit>=2.7"]
 
 [tool.setuptools.packages.find]

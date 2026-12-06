@@ -16,7 +16,7 @@ const QUICK = [
   { href: '/app/screening', icon: 'screening', title: 'Screen a library', body: 'Validate a CSV or SDF, then screen it.' },
   { href: '/app/studio', icon: 'studio', title: 'Generate candidates', body: 'Scratch, seed or scaffold design runs.' },
   { href: '/app/lab', icon: 'lab', title: 'Train a circuit', body: 'Quantum vs classical, side by side.' },
-  { href: '/app/docking', icon: 'docking', title: 'Dock & render', body: 'Poses, contacts and Blender renders.' },
+  { href: '/app/docking', icon: 'docking', title: 'Dock & view in 3D', body: 'Poses, contacts and an interactive 3D view.' },
   { href: '/app/ask', icon: 'ask', title: 'Assistant', body: 'Ask questions, or let the agent do the work.' },
 ];
 

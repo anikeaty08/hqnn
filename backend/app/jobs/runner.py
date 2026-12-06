@@ -342,7 +342,7 @@ async def wake_parent_step(db, job: Job, status: str) -> None:
         await requeue_parked(db, run.job_id)
 
 
-EMAIL_KINDS = {"batch_screen", "generation", "docking", "training", "render", "retrosynthesis", "report", "agent_run"}
+EMAIL_KINDS = {"batch_screen", "generation", "docking", "training", "retrosynthesis", "report", "agent_run"}
 
 
 async def _email_alert(db, job: Job, status: str, text: str) -> tuple[str, str, str, str] | None:

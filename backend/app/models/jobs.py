@@ -10,8 +10,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, CreatedAtMixin, IdMixin, utcnow
 
-JOB_KINDS = frozenset({"batch_screen", "validation", "generation", "docking", "render", "training", "sweep", "report", "retrosynthesis", "agent_run", "purge"})
-HEAVY_KINDS = frozenset({"docking", "render", "training", "sweep"})
+JOB_KINDS = frozenset({"batch_screen", "validation", "generation", "docking", "training", "sweep", "report", "retrosynthesis", "agent_run", "purge"})
+HEAVY_KINDS = frozenset({"docking", "training", "sweep"})
 
 
 class Job(IdMixin, CreatedAtMixin, Base):
@@ -123,18 +123,6 @@ class DockingRun(IdMixin, CreatedAtMixin, Base):
     best_score: Mapped[float | None] = mapped_column(Float)
     pose_uri: Mapped[str | None] = mapped_column(Text)
     contacts: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
-
-
-class Render(IdMixin, CreatedAtMixin, Base):
-    __tablename__ = "renders"
-
-    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), unique=True, nullable=False)
-    molecule_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("molecules.id", ondelete="CASCADE"), nullable=False, index=True)
-    docking_run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("docking_runs.id", ondelete="SET NULL"))
-    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
-    settings: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
-    still_uri: Mapped[str | None] = mapped_column(Text)
-    video_uri: Mapped[str | None] = mapped_column(Text)
 
 
 class ExperimentSweep(IdMixin, CreatedAtMixin, Base):

@@ -1,4 +1,4 @@
-# The `heavy` queue: HQNN training, docking, Blender renders on CPU Spot instances that scale to zero (none of it uses a GPU: PennyLane simulators, Vina, and Blender Cycles on CPU).
+# The `heavy` queue: HQNN training and docking on on-demand CPU instances that scale to zero (none of it uses a GPU: PennyLane simulators and Vina).
 data "aws_iam_policy_document" "batch_assume" {
   statement {
     actions = ["sts:AssumeRole"]
@@ -63,7 +63,7 @@ resource "aws_batch_compute_environment" "cpu_spot" {
     allocation_strategy = "BEST_FIT_PROGRESSIVE"
     min_vcpus           = 0 # scaled to zero when idle
     desired_vcpus       = 0
-    max_vcpus           = 32
+    max_vcpus           = 8 # this account is on the AWS Free Plan: only 2-vCPU free-tier server types can be launched
     instance_type       = var.batch_instance_types
     instance_role       = aws_iam_instance_profile.batch.arn
     subnets             = aws_subnet.private[*].id
@@ -106,8 +106,8 @@ resource "aws_batch_job_definition" "heavy_worker" {
     executionRoleArn = aws_iam_role.execution.arn
     user             = "10001"
     resourceRequirements = [
-      { type = "VCPU", value = "4" },
-      { type = "MEMORY", value = "15000" },
+      { type = "VCPU", value = "2" },
+      { type = "MEMORY", value = "7000" },
     ]
     environment = concat(local.common_env, [{ name = "DB_HOST", value = local.db_host }])
     secrets     = local.db_url_secret

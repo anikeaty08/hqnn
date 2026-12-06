@@ -47,7 +47,7 @@ async def run_one(handlers_=None):
 
 
 def test_queue_routing_and_cost_estimates():
-    assert queue_for("training") == queue_for("docking") == queue_for("render") == "heavy"
+    assert queue_for("training") == queue_for("docking") == "heavy"
     assert queue_for("batch_screen") == queue_for("generation") == queue_for("agent_run") == "cpu"
     assert queue_for("retrosynthesis") == "retro"
     assert estimate_cents("batch_screen", {"n_molecules": 1000}) >= 1 and estimate_cents("validation", {}) == 0

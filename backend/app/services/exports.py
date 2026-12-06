@@ -16,7 +16,7 @@ from app.clients.storage import Storage, get_storage, key_from_uri
 from app.core.deps import require_project
 from app.core.errors import Invalid, NotFound
 from app.models.core import Molecule, ProjectMolecule
-from app.models.jobs import DockingRun, GenerationCandidate, GenerationRun, Job, Render, TrainingRun
+from app.models.jobs import DockingRun, GenerationCandidate, GenerationRun, Job, TrainingRun
 from app.models.ml import PredictionRun, PredictionValue
 from app.models.support import Report
 
@@ -75,7 +75,7 @@ class ExportService:
     async def result(self, user_id: uuid.UUID, kind: str, resource_id: uuid.UUID, fmt: str) -> tuple[str | bytes, str, str]:
         """Export a persisted result through one permission-checked path.
 
-        `kind` is one of screening, generation, docking, training, report, or render. A missing
+        `kind` is one of screening, generation, docking, training, or report. A missing
         artifact is a 404; unsupported format/type combinations are a 422, never a signed URL
         without checking project membership first.
         """
@@ -89,9 +89,7 @@ class ExportService:
             return await self._training(user_id, resource_id, fmt)
         if kind == "report":
             return await self._report(user_id, resource_id, fmt)
-        if kind == "render":
-            return await self._render(user_id, resource_id, fmt)
-        raise Invalid("kind must be screening, generation, docking, training, report, or render")
+        raise Invalid("kind must be screening, generation, docking, training, or report")
 
     async def _generation(self, user_id: uuid.UUID, run_id: uuid.UUID, fmt: str) -> tuple[str, str, str]:
         run = (await self.db.execute(select(GenerationRun).where(GenerationRun.id == run_id))).scalar_one_or_none()
@@ -186,21 +184,6 @@ class ExportService:
         if fmt == "json":
             return json.dumps(report.content, indent=2, default=str), "application/json", f"report-{report.id}.json"
         raise Invalid("report exports support pdf or json")
-
-    async def _render(self, user_id: uuid.UUID, render_id: uuid.UUID, fmt: str) -> tuple[bytes, str, str]:
-        render = (await self.db.execute(select(Render).where(Render.id == render_id))).scalar_one_or_none()
-        if render is None or render.project_id is None:
-            raise NotFound("render not found")
-        await require_project(self.db, user_id, render.project_id, "viewer")
-        if fmt == "png":
-            uri, content_type, suffix = render.still_uri, "image/png", "png"
-        elif fmt == "mp4":
-            uri, content_type, suffix = render.video_uri, "video/mp4", "mp4"
-        else:
-            raise Invalid("render exports support png or mp4")
-        if not uri:
-            raise NotFound(f"render {suffix} is not available")
-        return await self._stored(key_from_uri(uri), content_type, f"render-{render.id}.{suffix}")
 
     async def _stored(self, key: str, content_type: str, filename: str) -> tuple[bytes, str, str]:
         if not await self.storage.exists(key):

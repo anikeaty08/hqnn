@@ -244,16 +244,6 @@ def docking_and_3d():
 
 
 @feature
-def render_with_blender():
-    u, pid = CTX["u"], CTX["pid"]
-    r = jpost("/render", u["token"], {"project_id": pid, "molecule_id": CTX["mol"], "docking_run_id": CTX.get("dock"), "turntable": False, "resolution": 256, "samples": 8})
-    j = wait_job(r["job_id"], u["token"], timeout=420)
-    check("render: still image finishes", j["status"] == "succeeded", j.get("error"))
-    d = jget(f"/render/{r['render_id']}", u["token"])
-    check("render: image is available", bool(d.get("still_url")), str(d)[:120])
-
-
-@feature
 def quantum_lab():
     u, pid = CTX["u"], CTX["pid"]
     body = {"project_id": pid, "property_key": "caco2", "feature_map": "angle", "qubits": 4, "layers": 1, "entanglement": "ring", "backend": "simulator", "epochs": 5, "seed": 1}

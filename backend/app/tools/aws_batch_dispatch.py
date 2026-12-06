@@ -8,7 +8,7 @@ import os
 import uuid
 
 log = logging.getLogger(__name__)
-HEAVY_KINDS = frozenset({"docking", "render", "training", "sweep"})
+HEAVY_KINDS = frozenset({"docking", "training", "sweep"})
 
 
 def dispatch_records(event: dict, batch_client, job_queue: str, job_definition: str) -> dict:

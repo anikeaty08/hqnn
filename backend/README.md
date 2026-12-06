@@ -1,11 +1,11 @@
 # Backend
 
 FastAPI + SQLAlchemy 2 + Alembic on Python 3.12, PostgreSQL 16 + pgvector, SQS workers, the OpenAI Agents SDK
-(OpenAI models), RDKit, PennyLane/PyTorch, Blender (bpy). One shared core, two entrypoints:
+(OpenAI models), RDKit, PennyLane/PyTorch. One shared core, two entrypoints:
 
 ```
 uvicorn app.main:app              # the API (HTTP + the /ws realtime hub)
-python -m app.worker --queue cpu  # job worker  (--queue heavy for GPU: training, docking, renders)
+python -m app.worker --queue cpu  # job worker  (--queue heavy: training, docking)
 python -m app.ml.cli --help       # Phase 1: datasets, curation, benchmark, sweeps, train, promote
 ```
 
@@ -14,7 +14,7 @@ python -m app.ml.cli --help       # Phase 1: datasets, curation, benchmark, swee
 ```bash
 cd backend
 cp .env.example .env
-pip install -e ".[chem,ml,ai,dev]"        # add ,render for Blender (bpy)
+pip install -e ".[chem,ml,ai,dev]"       
 docker compose up -d db                    # Postgres 16 + pgvector
 alembic upgrade head
 uvicorn app.main:app --reload              # AUTH_MODE=dev accepts HS256 tokens signed with DEV_JWT_SECRET
@@ -39,7 +39,6 @@ app/
                baselines, benchmark, experiments, registry, inference, cli
   generation/  graph-GA generator, validation gate, round-by-round loop
   docking/     binding-site detection, receptor cleanup, contacts, Vina wrapper
-  render/      scene builder, Blender (bpy) script, orchestration (frame batches, ffmpeg)
   agents/      Ask AI + Agentic Discovery on the Agents SDK: tools, guardrails, memory, session, playbooks, engine
   clients/     S3, SQS, Bedrock, PubChem, RCSB, Braket, web search (thin wrappers with retries + timeouts)
 alembic/  notebooks/  tests/  Dockerfile  Dockerfile.heavy  docker-compose.yml
@@ -65,7 +64,7 @@ matches its classical twin and does **not** beat tree models on toxicity.
 Verified by tests that ran (≈330 tests): Phase 1 end to end (curation on real data, splits, HQNN/twin training, benchmark,
 registry promotion, hot-reload inference); the job runner (idempotent claim, duplicate delivery, retry → DLQ, cancel,
 crash → checkpoint resume, park/wake); realtime (auth, ownership, replay); uploads → validation → screening; constraints;
-Discovery gates/budget/no-progress; Ask AI guardrails and flow; a **real Blender render** (still, frame batches, ffmpeg video);
+Discovery gates/budget/no-progress; Ask AI guardrails and flow; the in-browser 3D pose viewer;
 the Agents SDK builds both agents; the agent model is OpenAI (`OPENAI_MODEL`).
 
 **Not verified in the build environment** (no service available): Alembic against real Postgres/pgvector (the HNSW index

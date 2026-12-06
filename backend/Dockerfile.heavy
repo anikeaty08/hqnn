@@ -16,7 +16,7 @@ WORKDIR /srv
 
 # Runtime libraries required by RDKit in the Phase-1 chemistry and ML extras.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    blender ffmpeg libgl1 libgomp1 libxext6 libxi6 libxrender1 libsm6 libxkbcommon0 \
+    libgl1 libgomp1 libxext6 libxi6 libxrender1 libsm6 libxkbcommon0 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml ./

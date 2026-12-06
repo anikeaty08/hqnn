@@ -46,15 +46,6 @@ class DockIn(BaseModel):
     exhaustiveness: int = Field(default=8, ge=1, le=32)
 
 
-class RenderIn(BaseModel):
-    project_id: uuid.UUID
-    molecule_id: uuid.UUID
-    docking_run_id: uuid.UUID | None = None
-    turntable: bool = True
-    resolution: int = Field(default=720, ge=256, le=2160)
-    samples: int = Field(default=32, ge=8, le=1024)
-
-
 class RetrosynthesisIn(BaseModel):
     project_id: uuid.UUID
     smiles: str = Field(min_length=1, max_length=5000)
@@ -120,15 +111,3 @@ async def docking_result(run_id: uuid.UUID, user: User_, db: Db) -> dict:
 async def docking_view(run_id: uuid.UUID, user: User_, db: Db) -> dict:
     """The docked pose and the pocket around it as text, for the in-browser 3D viewer."""
     return await DockingService(db).view(user.id, run_id)
-
-
-@router.post("/render", status_code=202)
-async def render(body: RenderIn, user: User_, db: Db) -> dict:
-    """A cinematic Blender render: an HD still and a turntable video."""
-    r, job = await DockingService(db).request_render(user.id, body.project_id, body.molecule_id, body.docking_run_id, body.turntable, body.resolution, body.samples)
-    return {"render_id": str(r.id), "job_id": str(job.id), "status": job.status, "est_cents": job.est_cents}
-
-
-@router.get("/render/{render_id}")
-async def render_result(render_id: uuid.UUID, user: User_, db: Db) -> dict:
-    return await DockingService(db).get_render(user.id, render_id)

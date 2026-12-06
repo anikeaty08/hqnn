@@ -94,7 +94,7 @@ variable "heavy_dispatcher_max_concurrency" {
 
 variable "batch_instance_types" {
   type    = list(string)
-  default = ["m6i.2xlarge", "m5.2xlarge", "m6a.2xlarge"]
+  default = ["m7i-flex.large"]
 }
 
 variable "cache_node_type" {

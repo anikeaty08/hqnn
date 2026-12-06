@@ -2,8 +2,8 @@
 
 from importlib import import_module
 
-_CPU_HANDLERS = ("batch_screen", "docking", "generation", "purge", "render", "validation")
-_HEAVY_HANDLERS = ("docking", "render", "training")
+_CPU_HANDLERS = ("batch_screen", "docking", "generation", "purge", "validation")
+_HEAVY_HANDLERS = ("docking", "training")
 _RETRO_HANDLERS = ("retrosynthesis",)
 
 

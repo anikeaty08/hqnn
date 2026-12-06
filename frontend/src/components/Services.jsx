@@ -116,7 +116,7 @@ const STAGES = [
       },
       {
         title: 'Clear 3D Views',
-        body: 'Request a cinematic Blender render: an HD still and a turntable video.',
+        body: 'Explore the docked pose in 3D in your browser, and record a short turntable video.',
       },
       {
         title: 'The Discovery Board',

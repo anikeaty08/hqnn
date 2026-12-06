@@ -90,6 +90,13 @@ await step('docking', async () => {
   await page.waitForTimeout(1500);
   check('3D viewer: surface toggle works', await page.getByRole('button', { name: 'Hide surface' }).count() > 0);
   await page.getByRole('button', { name: 'Reset view' }).click();
+  const [video] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }).catch(() => null),
+    page.getByRole('button', { name: 'Record turntable' }).click(),
+  ]);
+  let videoBytes = 0;
+  if (video) { const path = await video.path(); videoBytes = fs.statSync(path).size; fs.copyFileSync(path, `${OUT}/turntable.webm`); }
+  check('3D viewer: "Record turntable" downloads a video', !!video && videoBytes > 20000, video ? `${video.suggestedFilename()} ${videoBytes} bytes` : 'no download');
   await shot('docking-viewer');
   check('docking: no "Open a run" tab, no money text', !/Open a run/.test(t) && !/\$\s?\d|\bcents?\b/i.test(t));
 });

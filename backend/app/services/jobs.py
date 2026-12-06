@@ -32,7 +32,6 @@ COST_MODEL = {
     "validation": lambda p: 0,
     "generation": lambda p: 40 + int(p.get("count", 100) * 0.05) * int(p.get("rounds", 5)),
     "docking": lambda p: 25 + int(p.get("n_ligands", 1)) * 5,
-    "render": lambda p: 60,
     "training": lambda p: 30 + int(p.get("epochs", 60)) * int(p.get("members", 1)) // 4,
     "sweep": lambda p: 30 * int(p.get("n_runs", 1)),
     "report": lambda p: 5,
@@ -131,7 +130,7 @@ class JobService:
                                                             Job.kind != "agent_run"))).scalar_one()  # fmt: skip
             if running >= s.per_user_concurrent_jobs:
                 raise QuotaExceeded(f"you already have {running} jobs queued or running (limit {s.per_user_concurrent_jobs})")
-        if kind in ("training", "docking", "render", "sweep"):
+        if kind in ("training", "docking", "sweep"):
             day = utcnow() - timedelta(days=1)
             spent = (await self.db.execute(
                 select(func.coalesce(func.sum(Job.est_cents), 0)).where(Job.owner_id == user_id, Job.queue == "heavy", Job.created_at >= day))).scalar_one()  # fmt: skip

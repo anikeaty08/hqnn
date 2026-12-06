@@ -266,23 +266,14 @@ async def test_target_workspace_includes_linked_lab_experiments_and_hides_cross_
     assert (await client.get(f"/projects/{pid}/targets/{target['id']}/workspace", headers=E)).status_code == 404
 
 
-async def test_report_and_render_artifacts_export_with_project_ownership(client):
+async def test_report_artifact_exports_with_project_ownership(client):
     from app.clients.storage import get_storage
     from app.core.db import session_scope
-    from app.models.jobs import Render
     from app.models.support import Report
-    from sqlalchemy import select
 
     pid = await mkproject(client)
-    molecule = (await client.post(f"/projects/{pid}/molecules", json={"smiles": "CCO"}, headers=A)).json()
     user_id = uuid.UUID((await client.get("/me", headers=A)).json()["id"])
-    render = (await client.post("/render", json={"project_id": pid, "molecule_id": molecule["molecule_id"], "turntable": True}, headers=A)).json()
-    still_key, video_key = f"renders/{render['job_id']}/still.png", f"renders/{render['job_id']}/turntable.mp4"
-    await get_storage().put(still_key, b"PNG DATA", "image/png")
-    await get_storage().put(video_key, b"MP4 DATA", "video/mp4")
     async with session_scope() as db:
-        row = (await db.execute(select(Render).where(Render.id == uuid.UUID(render["render_id"])))).scalar_one()
-        row.still_uri, row.video_uri = get_storage().uri(still_key), get_storage().uri(video_key)
         report = Report(project_id=uuid.UUID(pid), created_by=user_id, title="Evidence", content={"finding": "measured"})
         db.add(report)
         await db.flush()
@@ -291,10 +282,7 @@ async def test_report_and_render_artifacts_export_with_project_ownership(client)
         report_id = report.id
     pdf = await client.get(f"/exports/report/{report_id}?format=pdf", headers=A)
     json_report = await client.get(f"/exports/report/{report_id}?format=json", headers=A)
-    png = await client.get(f"/exports/render/{render['render_id']}?format=png", headers=A)
-    mp4 = await client.get(f"/exports/render/{render['render_id']}?format=mp4", headers=A)
     assert pdf.content == b"%PDF test" and json_report.json() == {"finding": "measured"}
-    assert png.content == b"PNG DATA" and mp4.content == b"MP4 DATA"
     assert (await client.get(f"/exports/report/{report_id}?format=pdf", headers=E)).status_code == 404
 
 
