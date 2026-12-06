@@ -128,7 +128,7 @@ export default function ConstraintsPage() {
             <div className="space-y-3">
               {rules.map((r, i) => (
                 <div key={i} className="rounded-xl border border-ink/10 bg-paper/50 p-3">
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-2">
                     <Select value={r.property_key} onChange={(e) => setRule(i, { property_key: e.target.value })} className="col-span-2 py-2 text-[13px]">
                       {KEYS.map((k) => <option key={k} value={k}>{label(k)}</option>)}
                     </Select>

@@ -21,7 +21,11 @@ export default function SharedPage() {
           <>
             <h1 className="font-serif text-[clamp(2rem,4vw,3.2rem)] leading-tight">{d.name || d.title || d.kind || 'Shared item'}</h1>
             {(d.smiles || d.molecule?.smiles) && <Panel><Molecule2D smiles={d.smiles || d.molecule.smiles} width={500} height={240} /></Panel>}
-            <Panel caption="Contents" title="Details"><Json value={d} /></Panel>
+            {d.description && <p className="max-w-2xl text-[15px] leading-relaxed text-taupe">{d.description}</p>}
+            {d.kind && <p className="text-[12px] uppercase tracking-[0.14em] text-taupe">Shared {String(d.kind).replace(/_/g, ' ')} · view only</p>}
+            {Object.keys(d).some((k) => !['kind', 'name', 'title', 'description', 'smiles'].includes(k)) && (
+              <Panel caption="Contents" title="Details"><Json value={Object.fromEntries(Object.entries(d).filter(([k]) => !['kind', 'name', 'title', 'description', 'smiles'].includes(k)))} /></Panel>
+            )}
           </>
         )}
       </div>
