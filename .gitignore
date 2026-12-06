@@ -101,3 +101,4 @@ qa/_*.py
 qa/_*.ps1
 frontend/e2e/out-live/
 qa/_*.txt
+frontend/e2e/out-pages2/
