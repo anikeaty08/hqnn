@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.clients.rcsb import fetch_pdb
 from app.core.db import session_scope
 from app.docking import prep
-from app.docking.vina import dock
+from app.docking.vina import PreparedReceptor
 from app.jobs.runner import JobContext, handles
 from app.models.core import Molecule
 from app.models.jobs import DockingRun
@@ -25,13 +25,16 @@ async def run(ctx: JobContext) -> dict:
     box = prep.find_box(pdb_text, ctx.payload.get("box"))
     ck = await ctx.load_checkpoint() or {"done": {}}
     results = ck["done"]
+    receptor = None  # prepared on the first molecule that still needs docking, then reused for the rest
     for i, mid in enumerate(mol_ids):
         if str(mid) in results:
             continue  # finished before a reclaim
         await ctx.raise_if_cancelled()
         async with session_scope() as db:
             smiles = (await db.execute(select(Molecule.canonical_smiles).where(Molecule.id == mid))).scalar_one()
-        res = await asyncio.to_thread(dock, smiles, pdb_text, box, ctx.payload.get("exhaustiveness", 8))
+        if receptor is None:
+            receptor = await asyncio.to_thread(PreparedReceptor, pdb_text, box)
+        res = await asyncio.to_thread(receptor.dock, smiles, ctx.payload.get("exhaustiveness", 8))
         key = f"docking/{ctx.job_id}/{mid}.pdb"
         uri = await ctx.storage.put(key, res.pose_pdb.encode(), "chemical/x-pdb")
         await ctx.storage.put(f"docking/{ctx.job_id}/{mid}.sdf", res.pose_sdf.encode(), "chemical/x-mdl-sdfile")

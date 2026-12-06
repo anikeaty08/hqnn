@@ -12,6 +12,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from app.config import get_settings
+from app.core.errors import Invalid
 from app.core.db import session_scope
 from app.jobs.runner import JobCancelled, JobContext, handles
 from app.ml import circuit as circ
@@ -40,7 +41,10 @@ def _primary(metrics: dict, prop: str) -> float | None:
 async def run(ctx: JobContext) -> dict:
     lab = LabConfig(**ctx.payload["lab"])
     lab.validate()
-    prepared = load_prepared(Path(get_settings().prepared_dir))
+    prepared_dir = Path(get_settings().prepared_dir)
+    if not (prepared_dir / "molecules.csv.gz").exists():
+        raise Invalid("Training needs the prepared molecule dataset, and it is not installed on this server.")
+    prepared = load_prepared(prepared_dir)
     if lab.backend == "real_hardware":  # a small demonstration subset only
         import numpy as np
 

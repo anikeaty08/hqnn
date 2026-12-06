@@ -23,6 +23,7 @@ from sqlalchemy import select, update
 from app.clients.queue import Message, Queue
 from app.clients.storage import Storage, get_storage
 from app.config import get_settings
+from app.core.errors import AppError, Upstream
 from app.core.db import session_scope
 from app.models.base import as_utc, utcnow
 from app.models.jobs import Job
@@ -103,6 +104,14 @@ def handles(kind: str):
         return fn
 
     return deco
+
+
+def is_permanent(exc: BaseException) -> bool:
+    """Errors a retry cannot fix: invalid input, a missing record or file, a programming error. Network and provider
+    trouble (Upstream, timeouts, connection errors) is still retried."""
+    if isinstance(exc, Upstream):
+        return False
+    return isinstance(exc, (AppError, FileNotFoundError, PermissionError, ValueError, KeyError, TypeError))
 
 
 class JobRunner:
@@ -218,7 +227,7 @@ class JobRunner:
         except Exception as exc:
             log.exception("job %s (%s) failed on attempt %d", job.id, job.kind, job.attempts)
             err = "".join(traceback.format_exception_only(type(exc), exc)).strip()[:2000]
-            if job.attempts >= self.settings.max_attempts:
+            if job.attempts >= self.settings.max_attempts or is_permanent(exc):  # a bad input or a missing file will fail the same way again: say so now
                 await self._finish(job.id, "failed", error=err)
                 await self._ack(msg)
                 return "failed"
