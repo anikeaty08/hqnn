@@ -190,7 +190,8 @@ class ProjectService:
             else:
                 q = q.join(ProjectMember, ProjectMember.project_id == model.project_id).where(ProjectMember.user_id == user_id, ProjectMember.accepted_at.is_not(None))
             for row in (await self.db.execute(q)).scalars():
-                out.append({"entity": entity, "id": str(row.id), "deleted_at": row.deleted_at.isoformat(),
+                label = next((str(v) for v in (getattr(row, k, None) for k in ("name", "title", "label", "content")) if v), None)
+                out.append({"entity": entity, "id": str(row.id), "name": label[:80] if label else None, "deleted_at": row.deleted_at.isoformat(),
                             "purges_at": (row.deleted_at + timedelta(days=get_settings().trash_retention_days)).isoformat()})  # fmt: skip
         return sorted(out, key=lambda r: r["deleted_at"], reverse=True)
 

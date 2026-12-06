@@ -35,6 +35,7 @@ export default function TrashPage() {
         {trash.loading && !trash.data ? <Loading /> : trash.data?.length === 0 ? <Empty title="Trash is empty" body="Projects, board molecules, reports and chats you delete will wait here." /> : (
           <Table rows={trash.data} rowKey={(t) => t.id} columns={[
             { key: 'entity', label: 'Type', render: (t) => <Badge>{NAMES[t.entity] || t.entity}</Badge> },
+            { key: 'name', label: 'Name', render: (t) => <span className="text-[14px]">{t.name || <span className="text-taupe">Untitled</span>}</span> },
             { key: 'id', label: 'ID', render: (t) => <span className="font-mono text-[12px] text-taupe">{t.id.slice(0, 8)}</span> },
             { key: 'del', label: 'Deleted', render: (t) => date(t.deleted_at) },
             { key: 'purge', label: 'Purged on', render: (t) => <span className="text-taupe">{date(t.purges_at, { time: false })}</span> },

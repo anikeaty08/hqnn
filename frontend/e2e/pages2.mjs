@@ -41,6 +41,7 @@ async function asUser(u) {
   return page;
 }
 const text = (p) => p.evaluate(() => document.body.innerText);
+const until = (p, re, ms = 40000) => p.waitForFunction((src) => new RegExp(src, 'i').test(document.body.innerText), re.source, { timeout: ms }).catch(() => {});
 
 const a = await asUser(A);
 await a.goto(BASE + '/app/constraints', { waitUntil: 'domcontentloaded' }); await a.waitForTimeout(3500);
@@ -48,7 +49,7 @@ let t = await text(a); await a.screenshot({ path: `${OUT}/constraints.png` });
 check('Constraints: page loads with presets', /constraint/i.test(t) && /Oral|Lead|Fragment|preset/i.test(t), t.slice(0, 80).replace(/\s+/g, ' '));
 check('Constraints: no money text', !/\$\s?\d|\bcents?\b/i.test(t));
 
-await a.goto(BASE + '/app/trash', { waitUntil: 'domcontentloaded' }); await a.waitForTimeout(3500);
+await a.goto(BASE + '/app/trash', { waitUntil: 'domcontentloaded' }); await until(a, new RegExp(`trash-me-${stamp}|nothing|empty`)); await a.waitForTimeout(500);
 t = await text(a); await a.screenshot({ path: `${OUT}/trash.png` });
 check('Trash: the deleted project is listed', new RegExp(`trash-me-${stamp}`).test(t), t.slice(0, 100).replace(/\s+/g, ' '));
 const restore = a.getByRole('button', { name: /restore/i }).first();
@@ -64,10 +65,10 @@ check('Ctrl+K: Enter navigates to the Docking page', /\/app\/docking/.test(a.url
 
 const shared = await browser.newPage({ viewport: { width: 1440, height: 950 } });
 shared.on('pageerror', (e) => errors.push(String(e).slice(0, 160)));
-await shared.goto(`${BASE}/s/${share.body.token}`, { waitUntil: 'domcontentloaded' }); await shared.waitForTimeout(9000);
+await shared.goto(`${BASE}/s/${share.body.token}`, { waitUntil: 'domcontentloaded' }); await until(shared, new RegExp(`pages-${stamp}`)); await shared.waitForTimeout(500);
 t = await text(shared); await shared.screenshot({ path: `${OUT}/shared.png` });
 check('Shared link: opens without signing in and shows the project', new RegExp(`pages-${stamp}`).test(t), t.slice(0, 100).replace(/\s+/g, ' '));
-const bad = await browser.newPage(); await bad.goto(`${BASE}/s/not-a-real-token`, { waitUntil: 'domcontentloaded' }); await bad.waitForTimeout(8000);
+const bad = await browser.newPage(); await bad.goto(`${BASE}/s/not-a-real-token`, { waitUntil: 'domcontentloaded' }); await until(bad, /not found|expired|no longer|invalid|link/);
 check('Shared link: a wrong token shows a clear message, not a crash', /not found|expired|no longer|invalid/i.test(await text(bad)), (await text(bad)).slice(0, 80).replace(/\s+/g, ' '));
 
 const b = await asUser(B);
