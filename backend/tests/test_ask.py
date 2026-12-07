@@ -643,19 +643,19 @@ async def test_a_running_turn_is_visible_on_the_chat_and_cleared_when_it_ends(us
 
     seen = {}
 
-    async def peek(ctx):
-        async with session_scope() as db:
-            cs = (await db.execute(select(ChatSession))).scalar_one()
-        seen["mid"] = describe(cs.working)
-        seen["second"] = None
-        try:
-            await AskService(FakeRunner()).send(users["alice"], "again", cs.id, None, None, lambda f: None)
-        except Exception as exc:  # noqa: BLE001
-            seen["second"] = type(exc).__name__
-        return ("token", "ok")
+    class Peeking(FakeRunner):
+        async def stream(self, ctx, session, user_text, stricter):
+            async with session_scope() as db:
+                cs = (await db.execute(select(ChatSession))).scalar_one()
+            seen["mid"] = describe(cs.working)
+            try:
+                await AskService(FakeRunner()).send(users["alice"], "again", cs.id, None, None, lambda f: None)
+            except Exception as exc:  # noqa: BLE001
+                seen["second"] = type(exc).__name__
+            yield ("token", "ok")
+            yield ("final", answer("Done."))
 
-    runner = FakeRunner([peek, ("final", answer("Done."))])
-    await ask(AskService(runner), users["alice"], "first question")
+    await ask(AskService(Peeking()), users["alice"], "first question")
     assert seen["mid"]["working"] and seen["mid"]["text"] == "first question" and seen["second"] == "Conflict"
     async with session_scope() as db:
         cs = (await db.execute(select(ChatSession))).scalar_one()
