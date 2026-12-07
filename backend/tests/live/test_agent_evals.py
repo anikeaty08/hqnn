@@ -27,7 +27,8 @@ def fresh_model_client():
     set_default_openai_client(AsyncOpenAI(api_key=os.environ["OPENAI_API_KEY"]), use_for_tracing=False)
 
 
-ACTIONS = {"generate_candidates", "dock_molecules", "save_to_project", "screen_molecules", "train_quantum_model", "write_report"}
+ACTIONS = {"generate_candidates", "dock_molecules", "save_to_project", "screen_molecules", "train_quantum_model", "write_report",
+           "find_synthesis_route", "sweep_quantum_model", "decide_molecule", "set_project_goal"}
 PROMISES = re.compile(r"\b(i will|i'll|we will) (notify|get back|let you know|message you)\b", re.I)
 
 
