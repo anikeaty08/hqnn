@@ -37,7 +37,8 @@ async def add(ops, s: dict, save) -> None:
         raise Skip(f"generation {res['status']}: {res.get('error') or 'no reason given'}")
     r = res["result"]
     d["generated"] = {"made": r.get("n_candidates"), "passed": r.get("n_passed")}
-    s["steps"]["add"]["note"] = f"{r.get('n_passed')} passed the constraints out of {r.get('n_candidates')} made"
+    earlier = s["steps"]["add"].get("note")
+    s["steps"]["add"]["note"] = (earlier + "; " if earlier else "") + f"{r.get('n_passed')} passed the constraints out of {r.get('n_candidates')} made"
 
 
 async def check(ops, s: dict, save) -> None:
