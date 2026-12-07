@@ -154,6 +154,7 @@ locals {
   PY
   common_env = [
     { name = "APP_ENV", value = var.env == "prod" ? "production" : "staging" },
+    { name = "PLATFORM_ADMIN_EMAILS", value = var.platform_admin_emails },
     { name = "AUTH_MODE", value = var.auth_mode },
     { name = "COGNITO_REGION", value = var.region },
     { name = "COGNITO_USER_POOL_ID", value = aws_cognito_user_pool.main.id },

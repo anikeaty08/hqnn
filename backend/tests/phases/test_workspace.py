@@ -47,3 +47,14 @@ async def test_absorption_is_never_labelled_toxic(client, users, fake_engine):
     report = (await client.post("/predict", json={"smiles": ASPIRIN}, headers=ALICE)).json()
     labels = [p["label"] for p in report["predictions"].values() if p["label"]]
     assert labels and not any("toxic/active" in label for label in labels)
+
+
+async def test_the_activity_log_reads_like_sentences(client, users):
+    pid = await project(client)
+    mid = await add(client, pid, name="aspirin")
+    await client.put(f"/projects/{pid}/molecules/{mid}/decision", json={"decision": "drop", "reason": "irritating"}, headers=ALICE)
+    log = (await client.get(f"/projects/{pid}/activity", headers=ALICE)).json()
+    texts = [r["text"] for r in log]
+    assert "dropped aspirin: irritating" in texts and "added a molecule" in texts and "created the project" in texts
+    assert log[0]["by"] == "alice"
+    assert (await client.get(f"/projects/{pid}/activity", headers=EVE)).status_code == 404

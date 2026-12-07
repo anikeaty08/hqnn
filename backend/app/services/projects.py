@@ -18,7 +18,7 @@ from app.models.ai import ChatMessage, ChatSession
 from app.models.base import as_utc, utcnow
 from app.models.support import ApiKey
 from app.models.core import Comment, Project, ProjectMember, ProjectMolecule, Target, TargetStructure, User
-from app.models.support import AuditLog, Report
+from app.models.support import Report
 from app.services import audit
 
 TRASHABLE = {"project": Project, "project_molecule": ProjectMolecule, "chat_session": ChatSession, "chat_message": ChatMessage, "report": Report}
@@ -224,12 +224,6 @@ class ProjectService:
         await self.purge_expired()
         await self.db.execute(update(User).where(User.id == user_id).values(deleted_at=utcnow(), email=f"deleted-{user_id}@deleted.invalid", display_name=None))
         await self.db.execute(update(ApiKey).where(ApiKey.user_id == user_id, ApiKey.revoked_at.is_(None)).values(revoked_at=utcnow()))
-
-    async def activity(self, user_id: uuid.UUID, project_id: uuid.UUID, limit: int = 100) -> list[AuditLog]:
-        """The Activity view: a timeline over the audit log, no new backend."""
-        await require_project(self.db, user_id, project_id, "viewer")
-        q = select(AuditLog).where(AuditLog.entity_id == project_id).order_by(AuditLog.at.desc()).limit(min(limit, 500))
-        return list((await self.db.execute(q)).scalars())
 
     # ---- comments ------------------------------------------------------------------------
     async def add_comment(self, user_id: uuid.UUID, project_id: uuid.UUID, entity_type: str, entity_id: uuid.UUID, body: str, parent_id: uuid.UUID | None = None) -> Comment:

@@ -119,6 +119,12 @@ variable "web_domain" {
   description = "Hostname the website is served on, e.g. drugs.supratik24.tech (must be covered by the ALB certificate)"
 }
 
+variable "platform_admin_emails" {
+  type        = string
+  default     = ""
+  description = "Comma-separated emails of the only people who may promote a model for everyone. Empty means nobody can."
+}
+
 variable "db_backup_days" {
   type        = number
   default     = 14

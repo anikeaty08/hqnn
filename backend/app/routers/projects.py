@@ -9,6 +9,7 @@ from app.agents.project_context import ProjectKnowledge
 from app.core.deps import Db, User_
 from app.services.exports import ExportService
 from app.services.molecules import MoleculeService
+from app.services.workspace.activity import ActivityService
 from app.services.projects import ProjectService
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -180,8 +181,7 @@ async def remove_member(project_id: uuid.UUID, member_id: uuid.UUID, user: User_
 
 @router.get("/{project_id}/activity")
 async def activity(project_id: uuid.UUID, user: User_, db: Db, limit: int = Query(100, le=500)) -> list[dict]:
-    rows = await ProjectService(db).activity(user.id, project_id, limit)
-    return [{"at": r.at.isoformat(), "actor_id": str(r.actor_id) if r.actor_id else None, "actor_kind": r.actor_kind, "action": r.action, "entity_type": r.entity_type, "before": r.before, "after": r.after} for r in rows]
+    return await ActivityService(db).list(user.id, project_id, limit)
 
 
 @router.post("/{project_id}/comments", status_code=201)
