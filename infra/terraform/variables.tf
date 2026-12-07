@@ -164,3 +164,9 @@ variable "auth_mode" {
   default     = "cognito"
   description = "cognito (hosted UI) or local (the app's own accounts and signed sessions, which the bundled website uses)"
 }
+
+variable "token_cap_overrides" {
+  type        = string
+  default     = "supratiksangram24@gmail.com=2000000"
+  description = "email=limit pairs, comma separated: a different daily AI token cap for named people (the default is 500000)."
+}
