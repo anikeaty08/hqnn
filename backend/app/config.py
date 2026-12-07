@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     max_attempts: int = 3
     per_user_concurrent_jobs: int = 4
     daily_token_cap: int = 500_000  # AI tokens per user per rolling 24 hours (all sources)
+    token_cap_overrides: str = ""  # "email=limit,email=limit": a higher (or lower) daily cap for named people
     monthly_token_allowance: int = 0  # AI tokens per user per calendar month; 0 = no monthly allowance (plans not set yet)
     daily_gpu_minutes_cap: int = 120
     daily_quantum_shots_cap: int = 20_000

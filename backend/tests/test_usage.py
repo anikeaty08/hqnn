@@ -86,3 +86,17 @@ def test_the_agent_asks_the_model_provider_for_token_counts():
 
     agent = build_ask_agent(lambda *a: None)
     assert agent.model_settings.include_usage is True, agent.name
+
+
+async def test_a_listed_email_gets_its_own_daily_cap(users, monkeypatch):
+    import sqlalchemy as sa
+
+    from app.core.db import session_scope
+    from app.models.core import User
+
+    async with session_scope() as db:
+        email = (await db.execute(sa.select(User.email).where(User.id == users["alice"]))).scalar_one()
+        assert await usage.daily_cap(db, users["alice"]) == 500_000
+        s = usage.get_settings().model_copy(update={"token_cap_overrides": f"{email.upper()}=2000000"})
+        monkeypatch.setattr(usage, "get_settings", lambda: s)
+        assert await usage.daily_cap(db, users["alice"]) == 2_000_000 and await usage.daily_cap(db, users["bob"]) == 500_000

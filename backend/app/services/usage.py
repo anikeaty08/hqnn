@@ -44,12 +44,27 @@ async def used_since(db: AsyncSession, user_id: uuid.UUID, since: datetime) -> i
     return int(total)
 
 
+async def daily_cap(db: AsyncSession, user_id: uuid.UUID) -> int:
+    """The user's daily token cap: the platform default, unless their email is listed in TOKEN_CAP_OVERRIDES."""
+    s = get_settings()
+    if not s.token_cap_overrides:
+        return s.daily_token_cap
+    from app.models.core import User
+
+    email = ((await db.execute(select(User.email).where(User.id == user_id))).scalar_one_or_none() or "").lower()
+    for part in s.token_cap_overrides.split(","):
+        who, _, n = part.partition("=")
+        if who.strip().lower() == email and n.strip().isdigit():
+            return int(n)
+    return s.daily_token_cap
+
+
 async def check_allowance(user_id: uuid.UUID) -> None:
     """Refuse a new model call once the rolling 24-hour cap (or the monthly allowance) is used up."""
     s = get_settings()
     now = datetime.now(UTC)
     async with session_scope() as db:
-        if await used_since(db, user_id, now - timedelta(days=1)) >= s.daily_token_cap:
+        if await used_since(db, user_id, now - timedelta(days=1)) >= await daily_cap(db, user_id):
             raise QuotaExceeded("daily AI token limit reached; it resets within 24 hours")
         if s.monthly_token_allowance and await used_since(db, user_id, _month_start(now)) >= s.monthly_token_allowance:
             raise QuotaExceeded("monthly AI token allowance used up; it resets on the 1st")
@@ -66,6 +81,7 @@ def _pct(used: int, limit: int | None) -> float | None:
 async def summary(db: AsyncSession, user_id: uuid.UUID) -> dict:
     """What the Settings meter shows: today's share of the cap, this month, by source, and 30 days by day."""
     s = get_settings()
+    cap = await daily_cap(db, user_id)
     now = datetime.now(UTC)
     day_ago, month0, d30 = now - timedelta(days=1), _month_start(now), now - timedelta(days=30)
     rows = (await db.execute(
@@ -89,7 +105,7 @@ async def summary(db: AsyncSession, user_id: uuid.UUID) -> dict:
     days = [(now - timedelta(days=n)).date().isoformat() for n in range(29, -1, -1)]
     oldest = min((t for t, *_ in day), default=None)
     return {
-        "day": {"used": used_day, "limit": s.daily_token_cap, "percent": _pct(used_day, s.daily_token_cap), "by_source": by_source,
+        "day": {"used": used_day, "limit": cap, "percent": _pct(used_day, cap), "by_source": by_source,
                 "frees_up_at": (oldest + timedelta(days=1)).isoformat() if oldest else None},
         "month": {"used": used_month, "limit": s.monthly_token_allowance or None, "percent": _pct(used_month, s.monthly_token_allowance), "since": month0.isoformat()},
         "history": [{"date": d, "tokens": per_day.get(d, 0)} for d in days],
