@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.workflow.steps import DOCK_SIZE, KEEP_SIZE, MIN_LEAD_MW, ROUTE_SIZE, SHORTLIST_SIZE
+from app.workflow.steps import DOCK_SIZE, canon, KEEP_SIZE, MIN_LEAD_MW, ROUTE_SIZE, SHORTLIST_SIZE
 
 
 class Skip(Exception):
@@ -50,7 +50,7 @@ async def check(ops, s: dict, save) -> None:
     rows = await ops.screen_new(s["params"].get("constraints"))
     if not rows:
         raise Skip("no new molecules to check")
-    s["data"]["screened"] = [{"smiles": r["smiles"], "passed": r["passed"], "score": r["score"], "values": r.get("values", {})} for r in rows]
+    s["data"]["screened"] = [{"smiles": canon(r["smiles"]), "passed": r["passed"], "score": r["score"], "values": r.get("values", {})} for r in rows]
     s["steps"]["check"]["note"] = f"{sum(1 for r in rows if r['passed'])} of {len(rows)} passed"
 
 
@@ -82,7 +82,7 @@ async def dock(ops, s: dict, save) -> None:
     res = await ops.wait(d["dock_job"])
     if res["status"] != "succeeded":
         raise Skip(f"docking {res['status']}: {res.get('error') or 'no reason given'}")
-    d["docked"] = (await ops.dock_scores(d["dock_job"]))[:DOCK_SIZE]
+    d["docked"] = [{**r, "smiles": canon(r["smiles"])} for r in (await ops.dock_scores(d["dock_job"]))[:DOCK_SIZE]]
     s["steps"]["dock"]["note"] = f"{len(d['docked'])} docked into {pdb}"
 
 
