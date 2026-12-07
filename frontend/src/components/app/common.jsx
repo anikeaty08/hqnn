@@ -1,11 +1,11 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { TERMINAL, useAction, useJob } from '../../lib/hooks';
 import { date, short } from '../../lib/format';
-import { Btn, Empty, ErrorNote, Panel, Progress, Status, useToast } from './kit';
+import { Btn, ErrorNote, Panel, Progress, Status, useToast } from './kit';
+import { FirstProject } from '../project/FirstProject';
 import { JobResult } from './JobResult';
 import { useWorkspace } from './workspace';
 
@@ -15,11 +15,10 @@ export function WithProject({ children, purpose = 'use this tool' }) {
   if (!projects) return null;
   if (!project) {
     return (
-      <Empty
-        title="Create a project first"
-        body={`Projects keep molecules, runs and results together. You need one to ${purpose}.`}
-        action={<Btn as={Link} href="/app/projects">Create a project</Btn>}
-      />
+      <div className="space-y-4">
+        <p className="text-[14px] text-taupe">Projects keep molecules, runs and results together. You need one to {purpose}.</p>
+        <FirstProject />
+      </div>
     );
   }
   return children(project);

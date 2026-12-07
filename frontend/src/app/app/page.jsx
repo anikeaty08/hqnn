@@ -2,14 +2,15 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { api } from '../../lib/api';
-import { useAction, useApi } from '../../lib/hooks';
+import { useApi } from '../../lib/hooks';
 import { ago, short } from '../../lib/format';
 import { Badge, Btn, Empty, ErrorNote, Loading, PageHeader, Panel, Stagger, Status, Table } from '../../components/app/kit';
 import { Icon } from '../../components/app/icons';
 import { useWorkspace } from '../../components/app/workspace';
 import { firstName, greetingFor, useLocalClock } from '../../lib/user';
+import { Invitations } from '../../components/overview/Invitations';
+import { FirstProject } from '../../components/project/FirstProject';
+import { Journey } from '../../components/project/home/Journey';
 
 const QUICK = [
   { href: '/app/predict', icon: 'predict', title: 'Predict a molecule', body: 'Molecule Report with constraints and evidence.' },
@@ -20,42 +21,6 @@ const QUICK = [
   { href: '/app/ask', icon: 'ask', title: 'Assistant', body: 'Ask questions, or let the agent do the work.' },
 ];
 
-/** Projects you were invited to, with Accept and Decline, so an invitation is never only a link in an email. */
-function Invitations() {
-  const router = useRouter();
-  const { me, reloadProjects, setProjectId } = useWorkspace();
-  const inv = useApi('/projects/invitations');
-  const [busy, setBusy] = useState(null);
-  const [fail, setFail] = useState(null);
-  if (!inv.data?.length) return null;
-  const act = async (i, accept) => {
-    setBusy(i.project_id); setFail(null);
-    try {
-      if (accept) await api(`/projects/${i.project_id}/accept`, { method: 'POST' });
-      else await api(`/projects/${i.project_id}/members/${me.id}`, { method: 'DELETE' });
-      await reloadProjects();
-      inv.reload();
-      if (accept) { setProjectId(i.project_id); router.push(`/app/projects/${i.project_id}`); }
-    } catch (err) { setFail(err); } finally { setBusy(null); }
-  };
-  return (
-    <Panel caption="Invitations" title={inv.data.length === 1 ? 'You were invited to a project' : `You were invited to ${inv.data.length} projects`}>
-      <ErrorNote error={fail} />
-      <ul className="divide-y divide-ink/[0.07]">
-        {inv.data.map((i) => (
-          <li key={i.project_id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-medium">{i.project_name}</p>
-              <p className="truncate text-[13px] text-taupe">{i.invited_by ? `${i.invited_by} invited you` : 'You were invited'} as {i.role} · {ago(i.invited_at)}</p>
-            </div>
-            <Btn size="sm" loading={busy === i.project_id} onClick={() => act(i, true)}>Accept</Btn>
-            <Btn size="sm" variant="ghost" disabled={busy === i.project_id} onClick={() => act(i, false)}>Decline</Btn>
-          </li>
-        ))}
-      </ul>
-    </Panel>
-  );
-}
 
 export default function Overview() {
   const router = useRouter();
@@ -72,11 +37,14 @@ export default function Overview() {
       <PageHeader
         eyebrow={now ? now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : 'Overview'}
         title={ready ? `${greetingFor(now)}${name ? `, ${name}` : ''}.` : ' '}
-        description={project ? `You are working in “${project.name}”. Everything you run is saved to this project.` : 'Create a project to start predicting, screening and designing molecules.'}
+        description={project ? `You are working in “${project.name}”. What you run here is saved to this project.` : 'Check a single molecule any time, or start a project to keep your work together.'}
         actions={<Btn as={Link} href="/app/predict">New prediction</Btn>}
       />
 
       <Invitations />
+
+      {projects && projects.length === 0 && <FirstProject />}
+      {project && <Journey projectId={project.id} />}
 
       <Stagger className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {QUICK.map((q) => (

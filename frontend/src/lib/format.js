@@ -44,11 +44,6 @@ export function pct(v) {
   return `${Math.round(v * 100)}%`;
 }
 
-export function cents(c) {
-  if (c === null || c === undefined) return '—';
-  return (c / 100).toLocaleString(undefined, { style: 'currency', currency: 'USD' });
-}
-
 export function date(v, { time = true } = {}) {
   if (!v) return '—';
   const d = new Date(v);

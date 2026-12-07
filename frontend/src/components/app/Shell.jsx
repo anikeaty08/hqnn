@@ -29,6 +29,7 @@ export const NAV = [
       { href: '/app/constraints', label: 'Constraints', icon: 'constraints' },
       { href: '/app/screening', label: 'Batch Screening', icon: 'screening' },
       { href: '/app/lab', label: 'Quantum Lab', icon: 'lab' },
+      { href: '/app/models', label: 'Models', icon: 'board' },
     ],
   },
   {
