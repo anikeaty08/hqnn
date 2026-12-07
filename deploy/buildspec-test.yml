@@ -17,5 +17,6 @@ phases:
     commands:
       - for i in $(seq 1 30); do docker exec pg pg_isready -U hqnn && break; sleep 2; done
       - echo "=== MIGRATIONS (fresh database)"; alembic upgrade head && alembic downgrade base && alembic upgrade head
-      - if [ -d ../previous ]; then bash ../deploy/upgrade-check.sh; fi
-      - echo "=== TESTS"; python -m pytest -q --timeout=180 -p no:cacheprovider 2>&1 | tail -150
+      # asked for but missing must fail the build, not pass quietly
+      - if [ "$NEED_UPGRADE_CHECK" = "yes" ]; then bash ../deploy/upgrade-check.sh; fi
+      - echo "=== TESTS"; bash -o pipefail -c "python -m pytest -q --tb=short --timeout=180 -p no:cacheprovider 2>&1 | tail -400"

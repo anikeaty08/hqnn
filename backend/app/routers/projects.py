@@ -230,7 +230,10 @@ async def add_molecule(project_id: uuid.UUID, body: AddMoleculeIn, user: User_, 
     await require_project(db, user.id, project_id, "editor")
     svc = MoleculeService(db)
     m = await svc.get_or_create(body.smiles)
-    pm = await svc.add_to_project(project_id, m.id, user.id, body.label or body.name, body.notes)
+    notes = body.notes
+    if body.name and body.label and body.name != body.label:  # one label column: the other wording is kept as a note
+        notes = " · ".join(x for x in (notes, f"Also called {body.name}") if x)
+    pm = await svc.add_to_project(project_id, m.id, user.id, body.label or body.name, notes)
     return {"molecule_id": str(m.id), "smiles": m.canonical_smiles, "inchikey": m.inchikey, "stage": pm.stage}
 
 

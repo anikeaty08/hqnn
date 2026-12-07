@@ -33,6 +33,15 @@ def upgrade() -> None:
               AND project_molecules.id = (SELECT p.id FROM project_molecules p WHERE p.molecule_id = m.id ORDER BY p.added_at, p.id LIMIT 1)
             """
         )
+        # that first row may already have a label of its own: keep the old name beside it, as a note
+        op.execute(
+            """
+            UPDATE project_molecules SET notes = coalesce(project_molecules.notes || ' · ', '') || 'Also called ' || m.name
+            FROM molecules m
+            WHERE project_molecules.molecule_id = m.id AND m.name IS NOT NULL AND project_molecules.label <> substr(m.name, 1, 200)
+              AND project_molecules.id = (SELECT p.id FROM project_molecules p WHERE p.molecule_id = m.id ORDER BY p.added_at, p.id LIMIT 1)
+            """
+        )
         op.drop_column("molecules", "name")
     if "agent_step_id" in cols("tool_calls"):
         op.drop_column("tool_calls", "agent_step_id")

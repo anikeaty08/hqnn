@@ -368,7 +368,7 @@ async def test_share_links_are_read_only_expiring_and_revocable(client):
 
 async def test_export_csv_escapes_formula_cells_sdf_and_json(client):
     pid = await mkproject(client)
-    await client.post(f"/projects/{pid}/molecules", json={"smiles": "CCO", "name": "=cmd|' /C calc'!A0", "label": "+evil"}, headers=A)
+    await client.post(f"/projects/{pid}/molecules", json={"smiles": "CCO", "label": "=cmd|' /C calc'!A0", "notes": "+evil"}, headers=A)
     csv = await client.get(f"/projects/{pid}/export?format=csv", headers=A)
     assert csv.status_code == 200 and "'=cmd" in csv.text and "'+evil" in csv.text and csv.headers["content-disposition"].startswith("attachment")
     assert not any(line.startswith(("=", "+", "-", "@")) for line in csv.text.splitlines())

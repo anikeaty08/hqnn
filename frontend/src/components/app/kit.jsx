@@ -277,7 +277,7 @@ export function Table({ columns, rows, empty = 'Nothing here yet.', onRow, rowKe
   if (!rows?.length) return <p className="py-6 text-center text-[14px] text-taupe">{empty}</p>;
   return (
     <div className="-mx-5 overflow-x-auto sm:-mx-6">
-      <table className="w-full min-w-[560px] border-collapse text-left text-[14px]">
+      <table className="w-full border-collapse text-left text-[14px]">
         <thead>
           <tr className="border-b border-ink/10">
             {columns.map((c) => (
@@ -395,10 +395,10 @@ export function Tabs({ tabs, value, onChange, className = '' }) {
   useLayoutEffect(() => {
     const el = wrap.current?.querySelector(`[data-tab="${value}"]`);
     if (!el || !bar.current) return;
-    gsap.to(bar.current, { x: el.offsetLeft, width: el.offsetWidth, duration: 0.6, ease: 'expo.out' });
+    gsap.to(bar.current, { x: el.offsetLeft, y: el.offsetTop + el.offsetHeight - 2, width: el.offsetWidth, duration: 0.6, ease: 'expo.out' });
   }, [value, tabs.length]);
   return (
-    <div ref={wrap} role="tablist" className={cx('relative flex gap-1 overflow-x-auto border-b border-ink/10', className)}>
+    <div ref={wrap} role="tablist" className={cx('relative flex flex-wrap gap-1 border-b border-ink/10', className)}>
       {tabs.map((t) => {
         const v = typeof t === 'string' ? t : t.value;
         const l = typeof t === 'string' ? t : t.label;
@@ -418,7 +418,7 @@ export function Tabs({ tabs, value, onChange, className = '' }) {
           </button>
         );
       })}
-      <span ref={bar} aria-hidden="true" className="absolute bottom-0 left-0 h-[2px] w-0 bg-ink" />
+      <span ref={bar} aria-hidden="true" className="absolute left-0 top-0 h-[2px] w-0 bg-ink" />
     </div>
   );
 }

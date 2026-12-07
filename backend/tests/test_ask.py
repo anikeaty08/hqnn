@@ -349,7 +349,7 @@ async def test_output_tripwire_from_the_sdk_triggers_the_same_retry(users):
 
 async def test_subject_summary_and_memory_reach_the_instructions_and_user_facts_are_stored(users):
     async with session_scope() as db:
-        m = await MoleculeService(db).get_or_create("CC(=O)Oc1ccccc1C(=O)O", "aspirin")
+        m = await MoleculeService(db).get_or_create("CC(=O)Oc1ccccc1C(=O)O")
         mid = m.id
         await memory.MemoryService(db).remember(users["alice"], "works on COX inhibitors")
     runner = FakeRunner([("final", answer("It is aspirin."))], [("final", answer("OK."))])

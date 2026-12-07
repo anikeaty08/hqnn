@@ -20,16 +20,16 @@ from app.jobs.runner import JobCancelled, JobContext, handles
 from app.models.core import Molecule, MoleculeLineage, Project
 from app.models.jobs import GenerationCandidate, GenerationRun
 from app.services.constraints import ConstraintService
+from app.services.predictions import get_engine
 from app.services.molecules import MoleculeService
 from rdkit import Chem
 
 
-def make_scorer(engine=None, registry_name: str = "hqnn"):
+def make_scorer(engine=None):
     """RDKit-computed values + the production model's predictions (with confidence and domain)."""
     from app.ml.errors import NoProductionModel
-    from app.services.predictions import get_engine
 
-    eng = engine or get_engine(registry_name)
+    eng = engine or get_engine()
 
     def score(smiles: list[str]) -> list[dict]:
         try:
@@ -77,7 +77,7 @@ async def run(ctx: JobContext) -> dict:
         return asyncio.run_coroutine_threadsafe(ctx.cancelled(), loop).result(timeout=30)
 
     result = await asyncio.to_thread(
-        run_loop, rules, make_scorer(registry_name=spec.quantum), LoopSettings(settings.get("count", 100), settings.get("rounds", 5), settings.get("keep", 20), settings.get("seed", 0)),
+        run_loop, rules, make_scorer(get_engine(spec.quantum)), LoopSettings(settings.get("count", 100), settings.get("rounds", 5), settings.get("keep", 20), settings.get("seed", 0)),
         seed_smiles, library_smiles(), ScaffoldGA(settings["scaffold_smiles"]) if mode == "scaffold" else None, known, on_round, cancel,
     )  # fmt: skip
     seed_mol_id = None

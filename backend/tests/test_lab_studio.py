@@ -115,6 +115,11 @@ async def test_promotion_is_refused_unless_it_beats_production_and_override_is_a
     from app.config import get_settings
     from app.ml.registry import ModelCard, Registry
 
+    from app.clients.storage import LocalStorage
+    from app.services.quantum import promotion
+
+    shared = LocalStorage(str(tmp_path / "shared"), "secret")
+    monkeypatch.setattr(promotion, "get_storage", lambda: shared)
     monkeypatch.setattr(get_settings(), "registry_dir", str(tmp_path))
     reg = Registry(tmp_path)
 
@@ -142,6 +147,7 @@ async def test_promotion_is_refused_unless_it_beats_production_and_override_is_a
     async with session_scope() as db:
         d2 = await QuantumService(db).promote(users["alice"], runs[1], override=True)
     assert d2["promote"] and "override" in d2["reason"]
+    assert (await shared.get("models/hqnn/PRODUCTION")).decode() == reg.production_version("hqnn")  # every server follows this
     async with session_scope() as db:
         with pytest.raises(Conflict):
             r, _ = await QuantumService(db).start(users["alice"], pid, LabConfig("herg"))

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
+import { Enlarge } from '../molecule/Enlarge';
 import Molecule2D from './Molecule2D';
 
 /** A molecule as a flat drawing, with a 2D / 3D switch. The 3D view is a relaxed conformer from the server that you can drag to rotate and scroll to zoom. */
@@ -61,7 +62,7 @@ export default function MoleculeView({ smiles, width = 420, height = 260, dark =
         )}
       </div>
       {mode === '2d' ? (
-        <div className="flex justify-center"><Molecule2D smiles={smiles} width={width} height={height} dark={dark} /></div>
+        <div className="flex flex-col items-center"><Molecule2D smiles={smiles} width={width} height={height} dark={dark} /><Enlarge smiles={smiles} dark={dark} /></div>
       ) : (
         <div className="relative mx-auto w-full overflow-hidden rounded-xl" style={{ maxWidth: width, height }}>
           <div ref={box} className="absolute inset-0" />
