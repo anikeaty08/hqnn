@@ -94,6 +94,14 @@ def get_engine(registry_name: str = "hqnn"):
     return InferenceEngine(root, registry_name)
 
 
+@lru_cache(maxsize=16)
+def pinned_engine(root: str, registry_name: str, version: str):
+    """An engine fixed to one trained version, for testing a run before (or without) promoting it."""
+    from app.ml.inference import InferenceEngine
+
+    return InferenceEngine(Path(root), registry_name, pin=version)
+
+
 def production_version(registry_name: str) -> str | None:
     p = Path(get_settings().local_storage_dir) / "models" / registry_name / "PRODUCTION"
     try:

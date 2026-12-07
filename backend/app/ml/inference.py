@@ -59,9 +59,10 @@ class _Loaded:
 
 
 class InferenceEngine:
-    def __init__(self, registry_root: Path, name: str = "hqnn"):
+    def __init__(self, registry_root: Path, name: str = "hqnn", pin: str | None = None):
         self.registry = Registry(registry_root)
         self.name = name
+        self.pin = pin  # serve exactly this version (testing a trained run) instead of the production one
         self._lock = threading.Lock()
         self._loaded: _Loaded | None = None
 
@@ -72,7 +73,7 @@ class InferenceEngine:
 
     def reload_if_changed(self) -> bool:
         """True if a different production version was loaded."""
-        current = self.registry.production_version(self.name)
+        current = self.pin or self.registry.production_version(self.name)
         if current is None:
             raise NoProductionModel(f"no production version of {self.name!r}")
         if self._loaded and self._loaded.version == current:

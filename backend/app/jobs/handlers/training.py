@@ -20,6 +20,7 @@ from app.ml.fit import fit_ensemble
 from app.ml.metrics import HIGHER_IS_BETTER, PRIMARY_METRIC
 from app.ml.model import ModelConfig, classical_twin
 from app.ml.pipeline import load_prepared
+from app.ml.model_store import push_version
 from app.ml.registry import Registry
 from app.ml.tasks import TASK_BY_KEY
 from app.ml.train import TrainConfig
@@ -99,6 +100,8 @@ async def run(ctx: JobContext) -> dict:
                "registry_version": results["quantum"]["version"], "classical_registry_version": results["classical"]["version"],
                "primary_metric": PRIMARY_METRIC[TASK_BY_KEY[lab.property_key].kind.value],
                "higher_is_better": PRIMARY_METRIC[TASK_BY_KEY[lab.property_key].kind.value] in HIGHER_IS_BETTER}  # fmt: skip
+    for label, name in (('quantum', 'hqnn'), ('classical', 'hqnn-classical')):  # keep the models: this container is gone when the job ends
+        await push_version(ctx.storage, registry_root(), name, results[label]['version'])
     async with session_scope() as db:
         tr = (await db.execute(select(TrainingRun).where(TrainingRun.job_id == ctx.job_id))).scalar_one()
         tr.metrics = summary

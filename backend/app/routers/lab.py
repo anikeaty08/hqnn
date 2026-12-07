@@ -84,6 +84,16 @@ async def get_run(run_id: uuid.UUID, user: User_, db: Db) -> dict:
     return await QuantumService(db).get_run(user.id, run_id)
 
 
+class ModelTestIn(BaseModel):
+    smiles: str = Field(min_length=1, max_length=400)
+
+
+@router.post("/runs/{run_id}/test")
+async def test_run(run_id: uuid.UUID, body: ModelTestIn, user: User_, db: Db) -> dict:
+    """Try a trained model on a new molecule: the quantum model and its classical twin side by side."""
+    return await QuantumService(db).test_model(user.id, run_id, body.smiles)
+
+
 @router.post("/runs/{run_id}/approve", status_code=202)
 async def approve(run_id: uuid.UUID, user: User_, db: Db) -> dict:
     """The explicit click that releases a real-hardware run; records who approved it."""
