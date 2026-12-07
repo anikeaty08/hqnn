@@ -49,6 +49,18 @@ export function AskProvider({ children }) {
     }
   }, [sid]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The project picker in the header changed: open a new chat in that project (its own chats are in the history list).
+  const lastProject = useRef(activeProject?.id || null);
+  useEffect(() => {
+    const now = activeProject?.id || null;
+    const before = lastProject.current;
+    lastProject.current = now;
+    if (!before || !now || before === now) return;
+    const id = newId();
+    patch(id, (c) => ({ ...c, rows: [] }));
+    router.push(`/app/ask?c=${id}&p=${now}`);
+  }, [activeProject?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const load = useCallback(async (id) => {
     try {
       const rows = await api(`/chat/sessions/${id}/messages`);

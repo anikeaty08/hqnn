@@ -12,7 +12,7 @@ import json
 
 AGENT_MODES = ("normal", "plan", "auto")
 ACTION_TOOLS = frozenset({"generate_candidates", "dock_molecules", "find_synthesis_route", "train_quantum_model", "sweep_quantum_model",
-                          "save_to_project", "screen_molecules", "decide_molecule", "set_project_goal", "write_report"})
+                          "save_to_project", "screen_molecules", "decide_molecule", "set_project_goal", "write_report", "run_workflow"})
 
 
 def fingerprint(tool: str, args: dict) -> str:

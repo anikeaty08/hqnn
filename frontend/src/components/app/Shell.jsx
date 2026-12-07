@@ -140,6 +140,13 @@ function RealtimeBadge() {
 
 function ProjectSwitcher() {
   const { projects, project, setProjectId } = useWorkspace();
+  const router = useRouter();
+  const pathname = usePathname();
+  // Switching project changes the whole screen: a project page opens the chosen project (same tab), the other screens read the project from here.
+  const choose = (id) => {
+    setProjectId(id);
+    if (/^\/app\/projects\/[^/]+/.test(pathname)) router.push(`/app/projects/${id}${window.location.search.includes('tab=') ? window.location.search : ''}`);
+  };
   if (!projects) return <span className="h-9 w-40 animate-pulse rounded-lg bg-sand" />;
   if (!projects.length) {
     return (
@@ -153,7 +160,7 @@ function ProjectSwitcher() {
       <span className="caption text-[9px] text-taupe">Project</span>
       <select
         value={project?.id || ''}
-        onChange={(e) => setProjectId(e.target.value)}
+        onChange={(e) => choose(e.target.value)}
         className="max-w-[180px] appearance-none truncate bg-transparent text-[14px] font-medium outline-none sm:max-w-[240px]"
         aria-label="Active project"
       >

@@ -91,6 +91,7 @@ async def run(ctx: JobContext) -> dict:
             id_by_smiles[c.smiles] = m.id
             pairs.append((c, m.id))
         unique = best_per_molecule(pairs)
+        base, number = await _naming(db, ctx.project_id, gr.seed_molecule_id, mode)
         for c, molecule_id in unique:
             already = c.inchikey in known
             novelty = _novelty(c.smiles, seed_smiles)
@@ -99,7 +100,8 @@ async def run(ctx: JobContext) -> dict:
             if c.passed_hard:
                 n_passed += 1
                 if ctx.project_id:
-                    await mols.add_to_project(ctx.project_id, molecule_id, ctx.owner_id)
+                    number += 1
+                    await mols.add_to_project(ctx.project_id, molecule_id, ctx.owner_id, label=f"{base} analog {number}")
         if seed_smiles:
             seed_mol_id = (await mols.get_or_create(seed_smiles[0])).id
         # lineage: generic edges so "what changed from my seed?" works across runs and workflows
@@ -112,6 +114,24 @@ async def run(ctx: JobContext) -> dict:
         raise JobCancelled
     return {"n_candidates": len(unique), "n_passed": n_passed, "funnel": result.funnel, "stopped_because": result.stopped_because,
             "result_url": f"/generation/{run_id}"}  # fmt: skip
+
+
+async def _naming(db, project_id, seed_molecule_id, mode: str) -> tuple[str, int]:
+    """What generated molecules are called in the project: "<seed name> analog 7". Numbers carry on from earlier runs."""
+    from sqlalchemy import func
+
+    from app.models.core import ProjectMolecule
+
+    if project_id is None:
+        return "Generated", 0
+    base = "Generated"
+    if seed_molecule_id:
+        label = (await db.execute(select(ProjectMolecule.label).where(ProjectMolecule.project_id == project_id, ProjectMolecule.molecule_id == seed_molecule_id))).scalar_one_or_none()
+        base = (label or "Seed").strip()[:60]
+    elif mode == "scaffold":
+        base = "Scaffold"
+    taken = (await db.execute(select(func.count()).select_from(ProjectMolecule).where(ProjectMolecule.project_id == project_id, ProjectMolecule.label.like(f"{base} analog %")))).scalar_one()
+    return base, int(taken)
 
 
 def _novelty(smiles: str, seeds: list[str] | None) -> float:

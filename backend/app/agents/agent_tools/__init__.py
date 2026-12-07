@@ -11,6 +11,7 @@ from app.agents.agent_tools.gated import TITLES, _dump, act_call, ask
 from app.agents.agent_tools.jobs import dock_molecules, find_synthesis_route, generate_candidates, sweep_quantum_model, train_quantum_model
 from app.agents.agent_tools.molecules import decide_molecule, save_to_project, screen_molecules
 from app.agents.agent_tools.project import set_project_goal, write_report
+from app.agents.agent_tools.workflow import run_workflow
 from app.agents.context import AppContext
 
 
@@ -27,5 +28,5 @@ async def ask_user(ctx: RunContextWrapper[AppContext], question: str, options: l
 
 ASK_TOOLS = [ask_user]
 ACTION_TOOLS = [generate_candidates, dock_molecules, find_synthesis_route, train_quantum_model, sweep_quantum_model,
-                save_to_project, screen_molecules, decide_molecule, set_project_goal, write_report]
+                save_to_project, screen_molecules, decide_molecule, set_project_goal, write_report, run_workflow]
 __all__ = ["ACTION_TOOLS", "ASK_TOOLS", "TITLES", "act_call", "ask"]

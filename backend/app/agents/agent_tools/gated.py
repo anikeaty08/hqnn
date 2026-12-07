@@ -14,7 +14,7 @@ from app.core.errors import AppError
 TITLES = {"generate_candidates": "Generate candidate molecules", "dock_molecules": "Dock molecules", "save_to_project": "Save molecules to the project",
           "screen_molecules": "Screen molecules against constraints", "train_quantum_model": "Train a quantum model", "write_report": "Write a PDF report",
           "find_synthesis_route": "Find a synthesis route", "sweep_quantum_model": "Run a model sweep", "decide_molecule": "Record keep or drop",
-          "set_project_goal": "Set the project goal"}
+          "set_project_goal": "Set the project goal", "run_workflow": "Run the full workflow"}
 
 
 def _dump(res: dict) -> str:

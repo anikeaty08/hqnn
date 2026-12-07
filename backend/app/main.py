@@ -19,7 +19,7 @@ from app.core import errors
 from app.core import logging as applog
 from app.core.db import dispose
 from app.realtime.hub import asyncpg_dsn, hub
-from app.routers import access, ai, auth, data, health, lab, models, predict, projects, studio, workspace, ws
+from app.routers import access, ai, auth, data, health, lab, models, predict, projects, studio, workflow, workspace, ws
 
 log = logging.getLogger("app.access")
 
@@ -77,6 +77,9 @@ async def lifespan(app: FastAPI):
     from app.agents.continuation import follow_jobs
 
     jobs_task = asyncio.create_task(follow_jobs(recovery_stop)) if s.app_env != "test" else None
+    from app.workflow.runner import resume_stale
+
+    workflow_task = asyncio.create_task(resume_stale(recovery_stop)) if s.app_env != "test" else None
     try:  # models promoted outside the Quantum Lab (offline training) get their database rows
         from app.ml.register import sync
 
@@ -100,6 +103,8 @@ async def lifespan(app: FastAPI):
         await models_task
     if jobs_task:
         await jobs_task
+    if workflow_task:
+        await workflow_task
     await hub.stop()
     await dispose()
 
@@ -124,7 +129,7 @@ def create_app() -> FastAPI:
         return response
 
     errors.install(app)
-    for r in (health.router, auth.router, projects.router, predict.router, data.router, lab.router, studio.router, ai.router, access.router, access.public, workspace.router, models.router, ws.router):
+    for r in (health.router, auth.router, projects.router, predict.router, data.router, lab.router, studio.router, ai.router, access.router, access.public, workspace.router, models.router, workflow.router, ws.router):
         app.include_router(r)
     return app
 
