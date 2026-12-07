@@ -109,7 +109,7 @@ async def list_project_molecules(ctx: AppContext, stage: str | None = None, offs
         await require_project(db, ctx.user_id, pid, "viewer")
         total = (await db.execute(select(func.count()).select_from(ProjectMolecule).where(*where))).scalar_one()
         rows = (await db.execute(
-            select(Molecule.canonical_smiles, ProjectMolecule.label, ProjectMolecule.stage, ProjectMolecule.decision).join(Molecule, Molecule.id == ProjectMolecule.molecule_id)
+            select(Molecule.canonical_smiles, ProjectMolecule.label, ProjectMolecule.stage, ProjectMolecule.decision).select_from(ProjectMolecule).join(Molecule, Molecule.id == ProjectMolecule.molecule_id)
             .where(*where).order_by(ProjectMolecule.added_at, ProjectMolecule.id).offset(offset).limit(limit)
         )).all()  # fmt: skip
     out = [{"smiles": s, "name": n, "stage": st, "decision": d} for s, n, st, d in rows]
