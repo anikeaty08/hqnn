@@ -7,7 +7,7 @@ export function Compare({ metrics }) {
   const q = metrics?.quantum;
   const c = metrics?.classical;
   if (!q && !c) return null;
-  const rows = [['Primary metric', q?.primary, c?.primary], ...Object.keys({ ...(q || {}), ...(c || {}) }).filter((k) => k !== 'primary' && typeof (q?.[k] ?? c?.[k]) === 'number').map((k) => [label(k), q?.[k], c?.[k]])];
+  const rows = [['Primary metric', q?.primary, c?.primary], ...Object.keys({ ...(q || {}), ...(c || {}) }).filter((k) => k !== 'primary' && k !== 'n_members' && typeof (q?.[k] ?? c?.[k]) === 'number').map((k) => [label(k), q?.[k], c?.[k]])];
   const max = Math.max(...rows.slice(0, 1).flatMap(([, a, b]) => [Math.abs(a || 0), Math.abs(b || 0)]), 1e-9);
   return (
     <div className="space-y-5">

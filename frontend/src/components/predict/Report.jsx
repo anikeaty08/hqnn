@@ -5,6 +5,7 @@ import { Notice, Panel, Stagger, Tabs } from '../app/kit';
 import MoleculeView from '../app/MoleculeView';
 import { DetailsTab } from './DetailsTab';
 import { Endpoints } from './Endpoints';
+import { KeyNumbers } from './KeyNumbers';
 import { Refused } from './Refused';
 import { ReportActions } from './ReportActions';
 import { RulesTab } from './RulesTab';
@@ -23,6 +24,7 @@ export function Report({ report: r, compare, setId, saved, onSaved }) {
           </div>
           <div className="p-6 lg:p-8">
             {r.verdict ? <Verdict verdict={r.verdict} /> : <h2 className="font-serif text-[1.7rem]">Calculated properties</h2>}
+            <KeyNumbers values={r.computed?.values} />
             {compare?.verdict && <p className="mt-4 border-t border-ink/10 pt-3 text-[13.5px]"><span className="font-medium">{compare.model_name} says:</span> {compare.verdict.headline}</p>}
             <ReportActions report={r} saved={saved} setId={setId} onSaved={onSaved} />
           </div>

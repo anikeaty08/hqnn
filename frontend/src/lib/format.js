@@ -21,6 +21,14 @@ export const PROPERTY_LABELS = {
   pains_alerts: 'PAINS alerts',
   brenk_alerts: 'Brenk alerts',
   lead_likeness: 'Lead-likeness',
+  herg: 'hERG',
+  ames: 'AMES',
+  dili: 'DILI',
+  roc_auc: 'ROC-AUC',
+  pr_auc: 'PR-AUC',
+  rmse: 'RMSE',
+  mae: 'MAE',
+  r2: 'R²',
 };
 
 export const UNITS = { mol_weight: 'Da', tpsa: 'Å²' };

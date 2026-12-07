@@ -67,7 +67,7 @@ export function GoalForm({ project, onStarted }) {
           </div>
         )}
         <ErrorNote error={state.error} />
-        <Btn type="submit" loading={state.loading} disabled={!canEdit(project) || !f.cs}>Generate</Btn>
+        <div className="border-t border-ink/10 pt-4"><Btn type="submit" loading={state.loading} disabled={!canEdit(project) || !f.cs}>Generate</Btn></div>
       </form>
     </Panel>
   );

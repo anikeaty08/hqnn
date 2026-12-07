@@ -6,7 +6,7 @@ import { api, download } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
 import { num, pct, short } from '../../lib/format';
 import { askLink } from '../../lib/links';
-import { Badge, Btn, Empty, ErrorNote, Loading, Notice, Panel, Toggle, useToast } from '../app/kit';
+import { Badge, Btn, Empty, ErrorNote, Loading, Panel, Toggle, useToast } from '../app/kit';
 import { canEdit } from '../app/common';
 import MoleculeView from '../app/MoleculeView';
 import { Funnel } from './Funnel';
@@ -45,7 +45,7 @@ export function Candidates({ runId, jobId, project, tick = 0 }) {
       <ErrorNote error={res.error} onRetry={res.reload} />
       {res.loading && !d ? <Loading /> : d && (
         <div className="space-y-6">
-          {d.stopped_because && <Notice tone="info" title="Run stopped">{d.stopped_because}</Notice>}
+          {d.stopped_because && <p className="text-[13px] text-taupe">Finished: {d.stopped_because}.</p>}
           {d.candidates.length === 0 ? <Empty title="No candidates yet" body="They appear here as each round finishes." /> : (
             <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {d.candidates.slice(0, shown).map((c) => (

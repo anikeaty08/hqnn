@@ -46,7 +46,7 @@ export default function Overview() {
       {projects && projects.length === 0 && <FirstProject />}
       {project && <Journey projectId={project.id} />}
 
-      <Stagger className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <Stagger className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {QUICK.map((q) => (
           <Link key={q.href} href={q.href} className="group relative overflow-hidden rounded-2xl border border-ink/10 bg-card p-6 transition-[border-color,transform] duration-500 ease-snap hover:-translate-y-1 hover:border-ink/30">
             <span className="absolute inset-x-0 bottom-0 h-0 bg-ink transition-[height] duration-500 ease-snap group-hover:h-full" aria-hidden="true" />
@@ -62,7 +62,7 @@ export default function Overview() {
         ))}
       </Stagger>
 
-      <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <Panel caption="Activity" title="Recent jobs" actions={<Btn size="sm" variant="ghost" as={Link} href="/app/jobs">All jobs</Btn>}>
           <ErrorNote error={jobs.error} onRetry={jobs.reload} />
           {jobs.loading && !jobs.data ? (

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { TERMINAL, useAction, useJob } from '../../lib/hooks';
-import { date, short } from '../../lib/format';
+import { label, date, short } from '../../lib/format';
 import { Btn, ErrorNote, Panel, Progress, Status, useToast } from './kit';
 import { FirstProject } from '../project/FirstProject';
 import { JobResult } from './JobResult';
@@ -64,8 +64,8 @@ export function JobCard({ jobId, title = 'Job', onDone, showResult = true, compa
   const running = j && !TERMINAL.has(j.status);
   return (
     <Panel
-      caption={`${title} · ${short(jobId)}`}
-      title={j ? j.kind.replace(/_/g, ' ') : 'Loading…'}
+      caption={`Job ${short(jobId)}`}
+      title={title !== 'Job' ? title : j ? label(j.kind) : 'Loading…'}
       actions={
         <>
           {j && <Status value={j.status} />}
@@ -82,11 +82,7 @@ export function JobCard({ jobId, title = 'Job', onDone, showResult = true, compa
           {j.status === 'awaiting_approval' && <p className="text-[14px] text-taupe">Waiting for an explicit approval before it can run.</p>}
           {j.status === 'parked' && <p className="text-[14px] text-taupe">Paused: it will resume by itself.</p>}
           {!compact && (
-            <dl className="grid grid-cols-3 gap-3 text-[13px]">
-              <div><dt className="caption text-[9px] text-taupe">Queue</dt><dd className="mt-1 font-mono">{j.queue}</dd></div>
-              <div><dt className="caption text-[9px] text-taupe">Attempts</dt><dd className="mt-1 font-mono">{j.attempts}</dd></div>
-              <div><dt className="caption text-[9px] text-taupe">Created</dt><dd className="mt-1 font-mono">{date(j.created_at)}</dd></div>
-            </dl>
+            <p className="text-[12.5px] text-taupe">Started {date(j.created_at)}</p>
           )}
           {j.error && <ErrorNote error={{ message: typeof j.error === 'string' ? j.error : JSON.stringify(j.error) }} />}
           {showResult && j.result && <JobResult kind={j.kind} result={j.result} />}

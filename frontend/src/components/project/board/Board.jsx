@@ -36,7 +36,7 @@ export function Board({ projectId, editable }) {
       </div>
       <ErrorNote error={board.error} onRetry={board.reload} />
       {!board.data ? <Loading rows={3} /> : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
           {board.data.stages.map((stage) => (
             <section
               key={stage}
