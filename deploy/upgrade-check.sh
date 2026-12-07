@@ -21,4 +21,5 @@ test "$(docker exec pg psql -U hqnn -d upgrade_check -tAc "select label from pro
 test "$(docker exec pg psql -U hqnn -d upgrade_check -tAc "select label || '/' || notes from project_molecules where id = '00000000-0000-0000-0000-000000000007'")" = "my label/Also called second name"
 test "$(docker exec pg psql -U hqnn -d upgrade_check -tAc 'select scope from api_keys')" = "full"
 echo "upgrade check passed"
+python ../deploy/delete-check.py
 export DATABASE_URL="postgresql+asyncpg://hqnn:hqnn@localhost:5432/hqnn"
