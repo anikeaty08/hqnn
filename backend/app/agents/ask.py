@@ -21,6 +21,7 @@ from app.agents import gate, guardrails, instructions, relevance
 from app.agents.context import AppContext
 from app.agents.memory import MemoryService, format_for_instructions, memory_store
 from app.services import usage as usage_service
+from app.agents.progress import TurnProgress
 from app.agents.project_context import build_project_context
 from app.agents.session import AgentSession
 from app.agents.steps import StepRecorder
@@ -163,11 +164,21 @@ class AskService:
 
     async def send(self, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None, out,
                    parent_id: uuid.UUID | None = None, edit_of: uuid.UUID | None = None, agent_mode: str | None = None, approved: list[dict] | None = None) -> dict:
-        """Run one turn. `out(frame: dict)` pushes frames to the user's socket (token streaming goes
+        """Run one turn. While it runs the chat carries a marker of what it is doing, so closing the page does not lose it."""
+        progress = TurnProgress()
+        try:
+            return await self._turn(progress, user_id, text, session_id, subject, project_id, out, parent_id, edit_of, agent_mode, approved)
+        finally:
+            await progress.end()
+
+    async def _turn(self, progress: TurnProgress, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None, out,
+                    parent_id: uuid.UUID | None, edit_of: uuid.UUID | None, agent_mode: str | None, approved: list[dict] | None) -> dict:
+        """The turn itself. `out(frame: dict)` pushes frames to the user's socket (token streaming goes
         straight to the socket this task holds; it does not need NOTIFY)."""
         usage_service.current_user.set(user_id)  # the relevance check and the turn record their tokens to this user
         await usage_service.check_allowance(user_id)
         sid, project_id, agent_mode = await self._session(user_id, session_id, subject, project_id, agent_mode)
+        await progress.begin(sid, text)
         async with session_scope() as db:
             # A follow-up inside a conversation that already got an answer is on-topic by context.
             has_history = (await db.execute(select(func.count()).select_from(ChatMessage).where(ChatMessage.session_id == sid, ChatMessage.role == "assistant", ChatMessage.deleted_at.is_(None)))).scalar_one() > 0
@@ -204,18 +215,24 @@ class AskService:
                     async for kind, val in self.runner.stream(ctx, AgentSession(sid, tip=parent, exclude=user_msg, branch=True), text, stricter=attempt >= 1):
                         if kind == "token":
                             rec.token(val)
+                            await progress.beat(rec.steps)
                             await out({"type": "chat.token", "session_id": str(sid), "text": val})
                         elif kind == "tool_call":
                             rec.tool(val.get("tool", ""))
+                            await progress.note(kind, val, rec.steps)
                             await out({"type": "chat.tool_call", "session_id": str(sid), **val})
                         elif kind == "approval":
+                            await progress.note(kind, val, rec.steps)
                             await out({"type": "chat.approval", "session_id": str(sid), **val})
                         elif kind == "job":
+                            await progress.note(kind, val, rec.steps)
                             await out({"type": "chat.job", "session_id": str(sid), **val})
                         elif kind == "question":
+                            await progress.note(kind, val, rec.steps)
                             await out({"type": "chat.question", "session_id": str(sid), **val})
                         elif kind == "plan":
                             rec.plan(val)
+                            await progress.note(kind, val, rec.steps)
                             await out({"type": "chat.plan", "session_id": str(sid), "items": val})
                         elif kind == "usage":
                             usage = (usage[0] + val[0], usage[1] + val[1])  # every attempt is billed, not just the last

@@ -72,7 +72,7 @@ def _clean(q: str, field: str = "query", n: int = 200) -> str:
 
 
 async def _json(method: str, url: str, **kw) -> dict:
-    r = await request(method, url, timeout=25.0, **kw)
+    r = await request(method, url, timeout=15.0, retries=1, **kw)
     if r.status_code == 404:
         raise NotFound("not found in the external database")
     if r.status_code >= 400:

@@ -42,6 +42,8 @@ class Job(IdMixin, CreatedAtMixin, Base):
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     dispatched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    chat_session_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chat_sessions.id", ondelete="SET NULL"), index=True)  # the agent chat that started it
+    chat_resumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # when that chat was sent back to work on the result
 
 
 class JobEvent(Base):

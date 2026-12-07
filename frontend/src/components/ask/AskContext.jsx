@@ -59,6 +59,36 @@ export function AskProvider({ children }) {
   }, [patch]);
 
   useEffect(() => { if (sid && !chats[sid]?.rows && !chats[sid]?.busy) load(sid); }, [sid]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A turn may still be running on the server (the page was closed, reloaded or opened on another device):
+  // show what it has done so far, and fetch the stored answer the moment it ends.
+  useEffect(() => {
+    if (!sid) return undefined;
+    let stop = false;
+    let timer = 0;
+    const look = async () => {
+      let st;
+      try { st = await api(`/chat/sessions/${sid}/state`); } catch { return; }
+      if (stop) return;
+      const mine = chatsRef.current[sid];
+      if (st.working) {
+        if (!mine?.busy || mine.fromServer) {
+          patch(sid, (c) => ({ ...c, busy: true, fromServer: true, approvals: st.approvals || [], question: st.question || null, jobs: st.jobs || [],
+            live: { parent: c.live?.parent ?? null, user: st.text, a: { content: '', steps: st.steps || [], startedAt: Date.parse(st.since) || Date.now() } } }));
+        }
+        timer = setTimeout(look, 3000);
+      } else if (mine?.fromServer) {
+        const rows = await api(`/chat/sessions/${sid}/messages`).catch(() => null);
+        if (!stop) patch(sid, (c) => ({ ...c, busy: false, fromServer: false, live: null, rows: rows || c.rows, error: st.interrupted ? { message: 'This answer was interrupted. Send your message again to continue.' } : c.error }));
+        sessions.reload();
+      } else if (st.interrupted && mine?.rows?.length) {
+        patch(sid, (c) => (c.error ? c : { ...c, error: { message: 'The last answer was interrupted. Send your message again to continue.' } }));
+      }
+    };
+    look();
+    const onShow = () => { if (document.visibilityState === 'visible') { clearTimeout(timer); look(); } };
+    document.addEventListener('visibilitychange', onShow);
+    return () => { stop = true; clearTimeout(timer); document.removeEventListener('visibilitychange', onShow); };
+  }, [sid]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => realtime?.onStatus(setStatus), []);
   useEffect(() => { realtime?.connect(); }, []);
   // Back to this tab: catch up on anything done elsewhere while it was hidden (a deleted chat, a new title).

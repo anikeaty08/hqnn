@@ -636,3 +636,51 @@ def test_the_instructions_tell_the_model_to_answer_every_part_of_a_question():
 
     assert "Answer every part of the question" in instructions.ASK and "give both" in instructions.ASK
     assert "needs a tool call for each part" in instructions.ASK and "highest / lowest / best / top N" in instructions.ASK
+
+
+async def test_a_running_turn_is_visible_on_the_chat_and_cleared_when_it_ends(users):
+    from app.agents.progress import describe
+
+    seen = {}
+
+    async def peek(ctx):
+        async with session_scope() as db:
+            cs = (await db.execute(select(ChatSession))).scalar_one()
+        seen["mid"] = describe(cs.working)
+        seen["second"] = None
+        try:
+            await AskService(FakeRunner()).send(users["alice"], "again", cs.id, None, None, lambda f: None)
+        except Exception as exc:  # noqa: BLE001
+            seen["second"] = type(exc).__name__
+        return ("token", "ok")
+
+    runner = FakeRunner([peek, ("final", answer("Done."))])
+    await ask(AskService(runner), users["alice"], "first question")
+    assert seen["mid"]["working"] and seen["mid"]["text"] == "first question" and seen["second"] == "Conflict"
+    async with session_scope() as db:
+        cs = (await db.execute(select(ChatSession))).scalar_one()
+    assert cs.working is None and describe(cs.working) == {"working": False, "interrupted": False}
+
+
+async def test_a_job_the_agent_started_sends_its_chat_back_to_work_once(users, monkeypatch):
+    from app.agents import continuation
+    from app.models.base import utcnow
+    from app.models.jobs import Job
+
+    res, _ = await ask(AskService(FakeRunner([("final", answer("Hello."))])), users["alice"], "hi")
+    sid = uuid.UUID(res["session_id"]) if isinstance(res.get("session_id"), str) else res["session_id"]
+    async with session_scope() as db:
+        cs = (await db.execute(select(ChatSession).where(ChatSession.id == sid))).scalar_one()
+        cs.agent_mode = "auto"
+        job = Job(owner_id=users["alice"], kind="generation", queue="cpu", status="succeeded", result={"n": 3}, finished_at=utcnow(), chat_session_id=sid)
+        db.add(job)
+    sent = []
+
+    async def fake_resume(user_id, session_id, agent_mode, text):
+        sent.append((session_id, agent_mode, text))
+
+    monkeypatch.setattr(continuation, "_resume", fake_resume)
+    assert await continuation.resume_finished() == 1
+    await __import__("asyncio").sleep(0)
+    assert await continuation.resume_finished() == 0  # claimed: never resumed twice
+    assert len(sent) == 1 and sent[0][1] == "auto" and "Automatic update" in sent[0][2] and "generation" in sent[0][2]

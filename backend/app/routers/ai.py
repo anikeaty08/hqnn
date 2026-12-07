@@ -88,6 +88,17 @@ async def messages(session_id: uuid.UUID, user: User_, db: Db) -> list[dict]:
     return [{"id": str(m.id), "role": m.role, "content": m.content, "citations": m.citations, "confidence": m.confidence, "parent_id": str(m.parent_id) if m.parent_id else None, "created_at": m.created_at.isoformat(), "steps": m.steps or [], "thought_ms": m.thought_ms} for m in rows]
 
 
+@router.get("/chat/sessions/{session_id}/state")
+async def chat_state(session_id: uuid.UUID, user: User_, db: Db) -> dict:
+    """Is this chat answering right now, and what has it done so far? Lets a page that was closed and reopened pick the turn up again."""
+    from app.agents.progress import describe
+
+    working = (await db.execute(select(ChatSession.working).where(ChatSession.id == session_id, ChatSession.user_id == user.id))).one_or_none()
+    if working is None:
+        raise NotFound("chat session not found")
+    return describe(working[0])
+
+
 @router.get("/usage")
 async def token_usage(user: User_, db: Db) -> dict:
     """The Settings meter: AI tokens used against the allowance (rolling day, calendar month), by source, last 30 days."""

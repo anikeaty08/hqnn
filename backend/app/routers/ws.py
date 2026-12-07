@@ -34,6 +34,7 @@ AUTH_TIMEOUT = 10.0
 # at once and every other frame (pong, job subscribe, a second chat) is handled immediately.
 LONG_RUNNING = {"chat.send"}
 MAX_TURNS_PER_CONNECTION = 3
+_TURNS: set[asyncio.Task] = set()  # the loop holds tasks weakly: a turn whose page was closed needs a strong reference
 
 # Feature modules (Ask AI, Discovery) register their inbound handlers here.
 Handler = Callable[[Connection, object], Awaitable[None]]
@@ -111,7 +112,9 @@ def _spawn_turn(conn: Connection, frame, running: dict[str, asyncio.Task]) -> No
         finally:
             running.pop(key, None)
 
-    running[key] = asyncio.create_task(run())
+    running[key] = task = asyncio.create_task(run())
+    _TURNS.add(task)
+    task.add_done_callback(_TURNS.discard)
 
 
 async def _on_frame(conn: Connection, frame) -> None:

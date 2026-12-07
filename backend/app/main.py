@@ -74,6 +74,9 @@ async def lifespan(app: FastAPI):
     recovery_stop = asyncio.Event()
     recovery_task = asyncio.create_task(_recover_undispatched(recovery_stop))
     models_task = asyncio.create_task(_follow_models(recovery_stop)) if s.app_env != "test" else None
+    from app.agents.continuation import follow_jobs
+
+    jobs_task = asyncio.create_task(follow_jobs(recovery_stop)) if s.app_env != "test" else None
     try:  # models promoted outside the Quantum Lab (offline training) get their database rows
         from app.ml.register import sync
 
@@ -95,6 +98,8 @@ async def lifespan(app: FastAPI):
     await recovery_task
     if models_task:
         await models_task
+    if jobs_task:
+        await jobs_task
     await hub.stop()
     await dispose()
 
