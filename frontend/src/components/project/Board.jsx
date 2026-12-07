@@ -8,6 +8,7 @@ import { useAction, useApi } from '../../lib/hooks';
 import { date, short } from '../../lib/format';
 import { Badge, Btn, Dialog, ErrorNote, Field, Input, Loading, Select, Textarea, cx, useToast } from '../app/kit';
 import Molecule2D from '../app/Molecule2D';
+import MoleculeView from '../app/MoleculeView';
 import { Comments } from './Comments';
 
 export const STAGE_LABEL = { new: 'New', screened: 'Screened', shortlisted: 'Shortlisted', docked: 'Docked', lead: 'Lead' };
@@ -167,7 +168,7 @@ function MoleculeDrawer({ molecule, projectId, stages, editable, onClose, onMove
           <button type="button" onClick={onClose} className="caption text-[10px] text-taupe hover:text-ink">Close</button>
         </div>
         <div className="space-y-6 p-6">
-          <div className="rounded-2xl border border-ink/10 bg-card p-4"><Molecule2D smiles={molecule.smiles} width={440} height={220} /></div>
+          <div className="rounded-2xl border border-ink/10 bg-card p-4"><MoleculeView smiles={molecule.smiles} width={440} height={220} /></div>
           <p className="break-all font-mono text-[12px] text-taupe">{molecule.smiles}</p>
           {editable && (
             <Field label="Stage">

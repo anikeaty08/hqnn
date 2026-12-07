@@ -11,6 +11,7 @@ import {
   Badge, Btn, ErrorNote, Field, Input, Meter, Notice, PageHeader, Panel, Pass, Segmented, Select, Stagger, Table, Textarea, Toggle, useToast,
 } from '../../../components/app/kit';
 import Molecule2D from '../../../components/app/Molecule2D';
+import MoleculeView from '../../../components/app/MoleculeView';
 import { useWorkspace } from '../../../components/app/workspace';
 
 const PHYS = ['mol_weight', 'logp', 'tpsa', 'hbd', 'hba', 'rotatable_bonds', 'molar_refractivity', 'ring_count', 'aromatic_rings', 'formal_charge', 'fraction_csp3', 'heavy_atoms', 'qed_exact', 'sa_score'];
@@ -202,7 +203,7 @@ function Report({ report: r, model, setId, onStudio }) {
       <Panel dark bodyClass="p-0">
         <div className="grid lg:grid-cols-[1fr_1.2fr]">
           <div className="flex items-center justify-center border-b border-paper/10 bg-paper/[0.03] p-6 lg:border-b-0 lg:border-r">
-            <Molecule2D smiles={r.smiles} width={420} height={260} dark />
+            <MoleculeView smiles={r.smiles} width={420} height={260} dark />
           </div>
           <div className="flex flex-col p-6 lg:p-8">
             <p className="caption text-[10px] text-paper/45">Molecule report · run {short(r.run_id)}</p>
