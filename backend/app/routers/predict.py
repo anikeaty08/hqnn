@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.chem import constraints as cons
 from app.clients import pubchem
+from app.chem.limits import MAX_SMILES_CHARS
 from app.core.deps import Db, User_
 from app.core.errors import Invalid
 from app.services.constraints import ConstraintService
@@ -22,6 +23,7 @@ class PredictIn(BaseModel):
     constraint_set_id: uuid.UUID | None = None
     model: str = Field(default="quantum", pattern="^(quantum|classical|both)$")
     name: str | None = Field(default=None, max_length=300)
+    model_id: str | None = Field(default=None, max_length=100)  # a catalog model (GET /models); None = the project's default
 
 
 class RuleIn(BaseModel):
@@ -55,7 +57,7 @@ def _rules(items: list[RuleIn]) -> list[cons.Rule]:
 async def predict(body: PredictIn, user: User_, db: Db) -> dict:
     """The Molecule Report: prediction (with confidence), the constraint breakdown beside it (never
     baked into it), measured evidence, similar approved drugs, exact RDKit values."""
-    return (await PredictionService(db).predict(user.id, body.smiles, body.project_id, body.constraint_set_id, model=body.model, name=body.name)).as_dict()
+    return (await PredictionService(db).predict(user.id, body.smiles, body.project_id, body.constraint_set_id, model=body.model, name=body.name, model_id=body.model_id)).as_dict()
 
 
 @router.get("/molecules/search")
@@ -74,8 +76,8 @@ async def structure_3d(smiles: str, user: User_) -> dict:
     from app.chem.conformer import ConformerError
 
     smiles = smiles.strip()
-    if not smiles or len(smiles) > 400:
-        raise Invalid("give one SMILES of up to 400 characters")
+    if not smiles or len(smiles) > MAX_SMILES_CHARS:
+        raise Invalid(f"give one SMILES of up to {MAX_SMILES_CHARS} characters")
     try:
         mol_block = await asyncio.to_thread(conformer.mol_block, smiles)
     except ConformerError as exc:

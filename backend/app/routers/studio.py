@@ -9,6 +9,7 @@ from rdkit import Chem
 from app.core.deps import Db, User_, require_project
 from app.core.errors import Invalid
 from app.services.docking import DockingService
+from app.services.docking_history import DockingHistory
 from app.services.generation import GenerationRequest, GenerationService
 from app.services.jobs import JobService
 
@@ -100,6 +101,16 @@ async def dock(body: DockIn, user: User_, db: Db) -> dict:
 
     run_id = (await db.execute(select(DockingRun.id).where(DockingRun.job_id == job.id))).scalar_one_or_none()
     return {"job_id": str(job.id), "run_id": str(run_id) if run_id else None, "status": job.status, "est_cents": job.est_cents}
+
+
+@router.get("/docking")
+async def docking_history(project_id: uuid.UUID, user: User_, db: Db) -> list[dict]:
+    return await DockingHistory(db).history(user.id, project_id)
+
+
+@router.get("/docking/jobs/{job_id}")
+async def docking_job(job_id: uuid.UUID, user: User_, db: Db) -> dict:
+    return await DockingHistory(db).job_summary(user.id, job_id)
 
 
 @router.get("/docking/{run_id}")

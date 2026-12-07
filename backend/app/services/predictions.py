@@ -76,8 +76,10 @@ def explain_rejection(code: str, typed: str | None, cleaned: str, heavy: int) ->
     parts = [f"The structure {why.format(heavy=heavy)}."]
     if typed and typed.strip() != cleaned:
         parts.insert(0, f"You entered {typed.strip()}. The platform keeps the largest organic fragment of a salt or mixture, which left {cleaned}.")
-    return {"code": code, "title": title, "message": " ".join(parts), "heavy_atoms": heavy,
-            "hint": "Enter the organic active molecule: a drug name (e.g. caffeine), or a SMILES for the compound itself rather than its salt or an inorganic form."}  # fmt: skip
+    hint = ("Its exact properties are still calculated below and you can view and save it. For model predictions, try the active fragment or a smaller analogue."
+            if code in ("too_large", "mol_weight_over_limit") else
+            "Enter the organic active molecule: a drug name (e.g. caffeine), or a SMILES for the compound itself rather than its salt or an inorganic form.")
+    return {"code": code, "title": title, "message": " ".join(parts), "heavy_atoms": heavy, "hint": hint}  # fmt: skip
 
 
 MODEL_NAMES = {"quantum": "hqnn", "classical": "hqnn-classical"}  # registry names of the default model's two ensembles

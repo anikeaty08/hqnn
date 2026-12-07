@@ -228,6 +228,13 @@ async def test_target_workspace_includes_linked_lab_experiments_and_hides_cross_
     molecule = (await client.post(f"/projects/{pid}/molecules", json={"smiles": "CCO"}, headers=A)).json()
     docking = await client.post("/docking", json={"project_id": pid, "target_id": target["id"], "molecule_ids": [molecule["molecule_id"]]}, headers=A)
     assert docking.status_code == 202, docking.text
+    dock_job = docking.json()["job_id"]
+    history = (await client.get("/docking", params={"project_id": pid}, headers=A)).json()
+    assert [h["job_id"] for h in history] == [dock_job] and history[0]["n_molecules"] == 1
+    summary = (await client.get(f"/docking/jobs/{dock_job}", headers=A)).json()
+    assert summary["total"] == 1 and summary["docked"] == 0 and summary["rows"][0]["molecule_id"] == molecule["molecule_id"]
+    assert (await client.get(f"/docking/jobs/{dock_job}", headers=E)).status_code == 404
+    assert (await client.get("/docking", params={"project_id": pid}, headers=E)).status_code == 404
     constraint_set = (await client.post("/constraints", json={"project_id": pid, "name": "target test", "rules": [{"property_key": "mol_weight", "kind": "hard", "operator": "lt", "value_max": 500}]}, headers=A)).json()
     generation = await client.post("/generation", json={"project_id": pid, "target_id": target["id"], "constraint_set_id": constraint_set["id"], "mode": "scratch", "count": 10, "rounds": 1}, headers=A)
     assert generation.status_code == 202, generation.text

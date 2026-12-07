@@ -9,7 +9,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import require_project
+from app.core.deps import get_role, require_project
 from app.core.errors import Invalid, NotFound
 from app.core.security import hash_secret, new_share_token
 from app.models.base import as_utc, utcnow
@@ -48,6 +48,25 @@ class ShareService:
         await audit.record(self.db, user_id, "share_link", link.id, "create")
         return link, token
 
+    async def list(self, user_id: uuid.UUID, project_id: uuid.UUID | None = None) -> list[dict]:
+        """For a project, every link to it (members may see who is sharing); otherwise your own links.
+        Tokens are stored hashed, so a link's address can never be shown again."""
+        q = select(ShareLink).order_by(ShareLink.created_at.desc()).limit(200)
+        if project_id:
+            await require_project(self.db, user_id, project_id, "viewer")
+            q = q.where(ShareLink.project_id == project_id)
+        else:
+            q = q.where(ShareLink.created_by == user_id)
+        now = utcnow()
+        links = list((await self.db.execute(q)).scalars())
+        ids = {link.project_id for link in links if link.project_id}
+        names = dict((await self.db.execute(select(Project.id, Project.name).where(Project.id.in_(ids)))).all()) if ids else {}
+        return [{"id": str(link.id), "kind": "project" if link.project_id else "report" if link.report_id else "molecule",
+                 "project_name": names.get(link.project_id), "mine": link.created_by == user_id, "created_at": link.created_at.isoformat(),
+                 "expires_at": link.expires_at.isoformat() if link.expires_at else None,
+                 "status": "revoked" if link.revoked_at else "expired" if link.expires_at and as_utc(link.expires_at) < now else "active"}
+                for link in links]  # fmt: skip
+
     async def resolve(self, token: str) -> dict:
         """Public (no login). An unknown, expired or revoked token is a 404 — all look the same."""
         link = (await self.db.execute(select(ShareLink).where(ShareLink.token_hash == hash_secret(token)))).scalar_one_or_none()
@@ -68,7 +87,10 @@ class ShareService:
         return {"kind": "project", "name": p.name, "description": p.description}
 
     async def revoke(self, user_id: uuid.UUID, link_id: uuid.UUID) -> None:
-        link = (await self.db.execute(select(ShareLink).where(ShareLink.id == link_id, ShareLink.created_by == user_id))).scalar_one_or_none()
+        link = (await self.db.execute(select(ShareLink).where(ShareLink.id == link_id))).scalar_one_or_none()
+        if link is not None and link.created_by != user_id:  # a project's owner may also switch off links to it
+            if link.project_id is None or await get_role(self.db, user_id, link.project_id) != "owner":
+                link = None
         if link is None:
             raise NotFound("link not found")
         link.revoked_at = link.revoked_at or utcnow()

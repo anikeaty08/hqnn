@@ -8,11 +8,12 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.chem.limits import dock_refusal
 from app.clients.rcsb import valid_pdb_id
 from app.clients.storage import Storage, get_storage
 from app.core.deps import require_project
 from app.core.errors import Invalid, NotFound
-from app.models.core import Target, TargetStructure
+from app.models.core import Molecule, Target, TargetStructure
 from app.models.jobs import DockingRun, Job
 from app.services import audit
 from app.services.jobs import JobService, estimate_cents
@@ -64,10 +65,18 @@ class DockingService:
         and the "Send to Docking" action on a shortlist."""
         if not molecule_ids or len(molecule_ids) > 50:
             raise Invalid("dock between 1 and 50 molecules at once")
+        await self._check_dockable(molecule_ids)
         run, job = await self.start(user_id, project_id, molecule_ids[0], pdb_id, target_id, box, exhaustiveness)
         job.payload = {**job.payload, "molecule_ids": [str(m) for m in molecule_ids], "n_ligands": len(molecule_ids)}
         job.est_cents = estimate_cents("docking", job.payload)
         return job
+
+    async def _check_dockable(self, molecule_ids: list[uuid.UUID]) -> None:
+        """Say so now, rather than let a job queue for minutes and fail on a structure docking cannot handle."""
+        rows = (await self.db.execute(select(Molecule.canonical_smiles).where(Molecule.id.in_(molecule_ids)))).scalars()
+        for smiles in rows:
+            if reason := dock_refusal(smiles):
+                raise Invalid(reason, details={"code": "too_large_to_dock", "smiles": smiles})
 
     async def get(self, user_id: uuid.UUID, run_id: uuid.UUID) -> dict:
         run = (await self.db.execute(select(DockingRun).where(DockingRun.id == run_id))).scalar_one_or_none()

@@ -51,6 +51,8 @@ def standardise(smiles: str, cfg: CurationConfig = CurationConfig()) -> Standard
         mol = rdMolStandardize.Cleanup(mol)
         mol = rdMolStandardize.LargestFragmentChooser(preferOrganic=True).choose(mol)
         mol = rdMolStandardize.Uncharger().uncharge(mol)
+        if mol.GetNumHeavyAtoms() > cfg.max_heavy_atoms:  # refused anyway: do not spend minutes on its tautomers first
+            return StandardMol("", "", "too_large")
         if cfg.canonical_tautomer:
             mol = rdMolStandardize.TautomerEnumerator().Canonicalize(mol)
         Chem.SanitizeMol(mol)

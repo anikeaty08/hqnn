@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from app.chem.elements import ORGANIC_SUBSET
+from app.chem.limits import TAUTOMER_MAX_HEAVY
 
 
 @dataclass(slots=True)
@@ -32,7 +33,7 @@ def standardise_with_stats(smiles: str, canonical_tautomer: bool = True) -> Stan
         n_frag = len(Chem.GetMolFrags(mol))
         mol = rdMolStandardize.LargestFragmentChooser(preferOrganic=True).choose(mol)
         mol = rdMolStandardize.Uncharger().uncharge(mol)
-        if canonical_tautomer:
+        if canonical_tautomer and mol.GetNumHeavyAtoms() <= TAUTOMER_MAX_HEAVY:
             te = rdMolStandardize.TautomerEnumerator()
             te.SetRemoveSp3Stereo(False)  # the default drops chirality next to a movable proton: a different drug
             te.SetRemoveBondStereo(False)

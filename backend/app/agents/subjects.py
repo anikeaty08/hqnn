@@ -16,7 +16,7 @@ from app.models.jobs import DockingRun, GenerationRun, Job, TrainingRun
 from app.models.ml import Dataset, MLModel, PredictionRun, PredictionValue
 from app.services.molecules import MoleculeService
 
-KINDS = ("molecule", "prediction_run", "job", "generation_run", "docking_run", "training_run", "model", "dataset", "target", "chart")
+KINDS = ("molecule", "prediction_run", "job", "generation_run", "docking_run", "docking_job", "training_run", "model", "dataset", "target", "chart")
 MAX_CHART_CHARS = 20_000
 
 
@@ -72,6 +72,13 @@ async def load_subject(db: AsyncSession, user_id: uuid.UUID, subject: dict | Non
         if d is None or job is None or not await _can(db, user_id, job.project_id, job.owner_id):
             raise NotFound("subject not found")
         s = {"pdb_id": d.pdb_id, "best_score_kcal_per_mol": d.best_score, "contacts": (d.contacts or [])[:15], "box": d.box}
+    elif kind == "docking_job":
+        from app.services.docking_history import DockingHistory
+
+        d_job = await DockingHistory(db).job_summary(user_id, sid)  # checks the user may see it
+        s = {"pdb_id": d_job["pdb_id"], "status": d_job["status"], "redock_check_of_the_crystal_ligand": d_job["redock"],
+             "note": "Vina estimates in kcal/mol, more negative fits better; they rank molecules and are not measured affinities.",
+             "molecules_best_first": [{"name": r["name"], "smiles": r["smiles"], "score": r["score"], "contacts": r["contacts"][:8]} for r in d_job["rows"][:20]]}  # fmt: skip
     elif kind == "training_run":
         t = (await db.execute(select(TrainingRun).where(TrainingRun.id == sid))).scalar_one_or_none()
         if t is None or not await _can(db, user_id, t.project_id):

@@ -29,7 +29,7 @@ export function AskProvider({ children }) {
   const projectParam = params.get('p');
   const [chats, setChats] = useState({});
   const [status, setStatus] = useState('idle');
-  const subject = params.get('molecule') ? { kind: 'molecule', id: params.get('molecule') } : params.get('job') ? { kind: 'job', id: params.get('job') } : params.get('run') ? { kind: 'prediction_run', id: params.get('run') } : null;
+  const subject = params.get('molecule') ? { kind: 'molecule', id: params.get('molecule') } : params.get('job') ? { kind: 'job', id: params.get('job') } : params.get('run') ? { kind: 'prediction_run', id: params.get('run') } : params.get('dock') ? { kind: 'docking_job', id: params.get('dock') } : null;
 
   const patch = useCallback((id, fn) => setChats((all) => ({ ...all, [id]: fn({ ...EMPTY, ...all[id] }) })), []);
   const chat = { ...EMPTY, ...chats[sid] };

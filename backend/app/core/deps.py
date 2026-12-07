@@ -14,10 +14,12 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.core import keypolicy
 from app.core.db import get_db
 from app.core.errors import Forbidden, NotFound, Unauthorized
 from app.core.ratelimit import SharedLimiter
 from app.core.security import hash_secret, looks_like_api_key, verify_jwt
+from app.models.base import as_utc
 from app.models.core import Project, ProjectMember, User
 from app.models.support import ApiKey
 from app.services.auth import check_session
@@ -73,14 +75,20 @@ async def get_user(
         ).scalar_one_or_none()
         if row is None:
             raise Unauthorized("invalid API key")
+        if row.expires_at is not None and as_utc(row.expires_at) <= datetime.now(UTC):
+            raise Unauthorized("this API key has expired; create or rotate one in Settings")
         owner_deleted = (await db.execute(select(User.deleted_at).where(User.id == row.user_id))).scalar_one_or_none()
         if owner_deleted is not None:
             raise Unauthorized("invalid API key")
         await _api_limiter.check(f"key:{row.id}")  # rate-limit per API key
-        await db.execute(update(ApiKey).where(ApiKey.id == row.id).values(last_used_at=datetime.now(UTC)))
+        if reason := keypolicy.refusal(request.method, request.url.path, row.scope, row.project_id):
+            raise Forbidden(reason)
+        keypolicy.bound_project.set(row.project_id)
+        await db.execute(update(ApiKey).where(ApiKey.id == row.id).values(last_used_at=datetime.now(UTC), use_count=ApiKey.use_count + 1))
         return CurrentUser(row.user_id, "", "api_key")
     if not authorization or not authorization.lower().startswith("bearer "):
         raise Unauthorized("missing credentials")
+    keypolicy.bound_project.set(None)
     claims = verify_jwt(authorization[7:])
     user = await _upsert_user(db, claims.sub, claims.email, claims.name)
     session_id = await check_session(db, claims.sid, user.id) if claims.sid else None
@@ -97,6 +105,9 @@ Db = Annotated[AsyncSession, Depends(get_db, scope="function")]
 
 
 async def get_role(db: AsyncSession, user_id: uuid.UUID, project_id: uuid.UUID) -> str | None:
+    limit = keypolicy.bound_project.get()
+    if limit is not None and limit != project_id:  # a project-limited API key sees no other project
+        return None
     row = (
         await db.execute(
             select(ProjectMember.role)

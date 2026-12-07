@@ -85,7 +85,7 @@ async def get_run(run_id: uuid.UUID, user: User_, db: Db) -> dict:
 
 
 class ModelTestIn(BaseModel):
-    smiles: str = Field(min_length=1, max_length=400)
+    smiles: str = Field(min_length=1, max_length=5000)
 
 
 @router.post("/runs/{run_id}/test")

@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.clients.queue import get_queue
 from app.config import get_settings
+from app.core import keypolicy
 from app.core.db import session_scope
 from app.core.errors import Conflict, Invalid, NotFound, QuotaExceeded
 from app.models.base import as_utc, utcnow
@@ -152,6 +153,9 @@ class JobService:
         return job
 
     async def _can_see(self, user_id: uuid.UUID, job: Job) -> bool:
+        limit = keypolicy.bound_project.get()
+        if limit is not None and job.project_id != limit:
+            return False
         if job.owner_id == user_id:
             return True
         if job.project_id:
@@ -162,6 +166,7 @@ class JobService:
 
     async def list(self, user_id: uuid.UUID, project_id: uuid.UUID | None = None, status: str | None = None, limit: int = 50) -> list[Job]:
         q = select(Job).where(Job.owner_id == user_id).order_by(Job.created_at.desc()).limit(min(limit, 200))
+        project_id = keypolicy.bound_project.get() or project_id
         if project_id:
             q = q.where(Job.project_id == project_id)
         if status:
@@ -171,7 +176,7 @@ class JobService:
     async def cancel(self, user_id: uuid.UUID, job_id: uuid.UUID) -> Job:
         """Sets status; the worker checks it between chunks and stops cleanly, keeping what it made."""
         job = (await self.db.execute(select(Job).where(Job.id == job_id, Job.owner_id == user_id))).scalar_one_or_none()
-        if job is None:
+        if job is None or not await self._can_see(user_id, job):
             raise NotFound("job not found")
         if job.status in TERMINAL:
             return job

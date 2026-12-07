@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 
 from app.core.deps import Db, User_
+from app.services.apikeys import ApiKeyService
 from app.services.jobs import JobService, estimate_cents
 from app.services.notifications import NotificationService
 from app.services.exports import ExportService
@@ -100,6 +101,7 @@ async def reapply(project_id: uuid.UUID, constraint_set_id: uuid.UUID, user: Use
 @router.get("/notifications")
 async def notifications(user: User_, db: Db, unread_only: bool = False) -> dict:
     svc = NotificationService(db)
+    await ApiKeyService(db).warn_expiring(user.id)
     return {"unread": await svc.unread_count(user.id), "items": [{"id": str(n.id), "text": n.text, "job_id": str(n.job_id) if n.job_id else None, "read": n.read_at is not None,
                                                                   "created_at": n.created_at.isoformat()} for n in await svc.list(user.id, unread_only)]}  # fmt: skip
 

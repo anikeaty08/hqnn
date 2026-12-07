@@ -8,6 +8,7 @@ import { ErrorNote, cx } from '../app/kit';
 import { Icon } from '../app/icons';
 import { JobCard } from '../app/common';
 import { useAsk } from './AskContext';
+import { useSearchParams } from 'next/navigation';
 import { SUGGESTIONS } from './constants';
 import { AssistantMessage, UserMessage } from './Messages';
 
@@ -157,7 +158,8 @@ function PlanApproval({ hasPlan }) {
 
 export function Composer({ fresh = false }) {
   const { chat, status, send, mode, setMode } = useAsk();
-  const [text, setText] = useState('');
+  const params = useSearchParams();
+  const [text, setText] = useState(() => (fresh ? params.get('q') || '' : '')); // a page can hand over a question to edit and send
   const submit = () => { if (send(text)) setText(''); };
   return (
     <>

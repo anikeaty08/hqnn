@@ -17,5 +17,5 @@ phases:
     commands:
       - for i in $(seq 1 30); do docker exec pg pg_isready -U hqnn && break; sleep 2; done
       - echo "=== MIGRATIONS (fresh database)"; alembic upgrade head && alembic downgrade base && alembic upgrade head
-      - if [ -d ../previous ]; then bash ../qa/_upgrade_check.sh; fi
+      - if [ -d ../previous ]; then bash ../deploy/upgrade-check.sh; fi
       - echo "=== TESTS"; python -m pytest -q --timeout=180 -p no:cacheprovider 2>&1 | tail -150

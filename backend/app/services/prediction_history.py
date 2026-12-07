@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chem import constraints as cons
 from app.chem import descriptors, similarity
+from app.core import keypolicy
 from app.core.deps import get_role, require_project
 from app.core.errors import NotFound
 from app.ml import catalog
@@ -34,7 +35,7 @@ class PredictionHistory:
             if run.project_id is not None:
                 if await get_role(self.db, user_id, run.project_id) is not None:
                     return run
-            elif run.requested_by == user_id:
+            elif run.requested_by == user_id and keypolicy.bound_project.get() is None:
                 return run
         raise NotFound("run not found")
 

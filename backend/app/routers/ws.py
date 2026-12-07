@@ -19,6 +19,7 @@ from app.core.deps import _upsert_user
 from app.services.auth import check_session
 from app.core.errors import AppError, RateLimited, Unauthorized
 from app.core.security import SlidingWindowLimiter, hash_secret, looks_like_api_key, verify_jwt
+from app.models.base import as_utc
 from app.models.jobs import Job, JobEvent
 from app.models.core import User
 from app.models.support import ApiKey
@@ -52,11 +53,13 @@ async def authenticate(token: str) -> tuple[uuid.UUID, int]:
     async with session_scope() as db:
         if looks_like_api_key(token):
             key = (await db.execute(select(ApiKey).where(ApiKey.key_hash == hash_secret(token), ApiKey.revoked_at.is_(None)))).scalar_one_or_none()
-            if key is None:
+            if key is None or (key.expires_at is not None and as_utc(key.expires_at).timestamp() <= time.time()):
                 raise Unauthorized("invalid API key")
+            if key.scope != "full" or key.project_id is not None:  # the socket carries chat and every job: full keys only
+                raise Unauthorized("this API key is limited; the live connection needs a full-access key")
             if (await db.execute(select(User.deleted_at).where(User.id == key.user_id))).scalar_one_or_none() is not None:
                 raise Unauthorized("invalid API key")  # the account was deleted
-            return key.user_id, 0
+            return key.user_id, int(as_utc(key.expires_at).timestamp()) if key.expires_at else 0
         claims = verify_jwt(token)
         user = await _upsert_user(db, claims.sub, claims.email, claims.name)  # same race-safe bootstrap as HTTP
         if claims.sid:  # a signed-out session cannot open a socket either

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.config import get_settings
+from app.core import keypolicy
 from app.core.deps import ROLE_RANK, get_role, require_project
 from app.core.errors import Conflict, Forbidden, Invalid, NotFound
 from app.models.ai import ChatMessage, ChatSession
@@ -46,7 +47,8 @@ class ProjectService:
             select(Project, ProjectMember.role).join(ProjectMember, ProjectMember.project_id == Project.id)
             .where(ProjectMember.user_id == user_id, ProjectMember.accepted_at.is_not(None), Project.deleted_at.is_(None))
             .order_by(Project.created_at.desc()))).all()  # fmt: skip
-        return [(p, r) for p, r in rows]
+        limit = keypolicy.bound_project.get()
+        return [(p, r) for p, r in rows if limit is None or p.id == limit]
 
     async def pending_invites(self, user_id: uuid.UUID) -> list[dict]:
         """Invitations waiting for this user to accept, newest first (so they can be seen on the dashboard)."""

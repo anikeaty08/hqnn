@@ -176,4 +176,4 @@ def redock_check(receptor: PreparedReceptor, pdb_text: str, box: dict, smiles_of
         return {"ligand": name, "rmsd": None, "reason": "the docked and crystal ligands could not be matched atom by atom"}
     top = rmsds[0]
     best = min(x for x in rmsds if x is not None)
-    return {"ligand": name, "rmsd": round(top, 2), "best_pose_rmsd": round(best, 2), "trusted": top <= 2.0}
+    return {"ligand": name, "rmsd": round(top, 2), "best_pose_rmsd": round(best, 2), "trusted": top <= 2.0, "score": res.best_score}
