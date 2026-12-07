@@ -31,6 +31,9 @@ class FakeOps:
     async def find_structure(self, query):
         return "1FKN"
 
+    async def add_seed(self, smiles, name):
+        self.calls.append(f"seed:{name}")
+
     async def generate(self, seed, constraints, count):
         self.calls.append("generate")
         return "job-gen"
@@ -44,7 +47,7 @@ class FakeOps:
         self.calls.append("screen")
         if "screen" in self.fail:
             raise RuntimeError("scorer unavailable")
-        return [{"smiles": f"C{'C' * i}O", "passed": i % 3 != 0, "score": i / 10, "values": {}} for i in range(1, 21)]
+        return [{"smiles": f"C{'C' * i}O", "passed": i % 3 != 0, "score": i / 10, "values": {"mol_weight": 100 + 20 * i, "qed_exact": 0.5}} for i in range(1, 21)]
 
     async def mark(self, smiles, stage):
         self.marked.append((stage, list(smiles)))
@@ -79,7 +82,7 @@ async def test_all_seven_steps_run_in_order_and_the_summary_is_posted(users, cli
     ops = FakeOps()
     rid, s = await _run(users, client, ops)
     assert [s["steps"][i]["status"] for i in IDS] == ["done"] * 7
-    assert ops.calls[:3] == ["goal", "generate", "screen"] and "dock:1FKN" in ops.calls
+    assert ops.calls[:4] == ["goal", "seed:verubecestat", "generate", "screen"] and "dock:1FKN" in ops.calls
     assert len(ops.marked[0][1]) == 8 and ops.marked[0][0] == "shortlisted"  # the best 8 of the 13 that passed
     assert len(ops.decided) == 3 and all(d[1] == "keep" for d in ops.decided)
     assert len(ops.posted) == 1 and "has finished" in ops.posted[0] and "| Molecule |" in ops.posted[0]
@@ -120,3 +123,10 @@ def test_the_summary_never_invents_numbers():
     s["data"] = {"kept": ["CCO"], "shortlist": [{"smiles": "CCO", "score": 0.5}], "docked": [{"smiles": "CCO", "score": -8.2}], "routes": {"CCO": {"solved": True}}}
     text = summary.write(s)
     assert "0.50" in text and "-8.2" in text and "found" in text
+
+
+async def test_the_shortlist_skips_fragments_when_there_are_enough_lead_sized_molecules(users, client):
+    ops = FakeOps()
+    rid, s = await _run(users, client, ops)
+    weights = {r["smiles"]: r["values"]["mol_weight"] for r in s["data"]["screened"]}
+    assert all(weights[r["smiles"]] >= 250 for r in s["data"]["shortlist"])

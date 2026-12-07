@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.workflow.steps import DOCK_SIZE, KEEP_SIZE, ROUTE_SIZE, SHORTLIST_SIZE
+from app.workflow.steps import DOCK_SIZE, KEEP_SIZE, MIN_LEAD_MW, ROUTE_SIZE, SHORTLIST_SIZE
 
 
 class Skip(Exception):
@@ -29,6 +29,11 @@ async def add(ops, s: dict, save) -> None:
             seed = None
             s["steps"]["add"]["note"] = f"could not look up {p['seed_name']}; generated without a seed"
     d["seed_smiles"] = seed
+    if seed and p.get("seed_name") and "generate_job" not in d:
+        try:
+            await ops.add_seed(seed, p["seed_name"])
+        except Exception:  # noqa: BLE001 - only the name is lost
+            pass
     if "generate_job" not in d:
         d["generate_job"] = await ops.generate(seed, p.get("constraints"), int(p.get("count") or 100))
         await save()  # a run taken over later waits for this job instead of starting another
@@ -53,7 +58,9 @@ async def shortlist(ops, s: dict, save) -> None:
     rows = [r for r in s["data"].get("screened", []) if r["passed"]]
     if not rows:
         raise Skip("no molecule passed the check")
-    best = sorted(rows, key=lambda r: -(r["score"] if r["score"] is not None else -1))[:SHORTLIST_SIZE]
+    lead_like = [r for r in rows if (r.get("values") or {}).get("mol_weight", 999) >= MIN_LEAD_MW]  # fragments score well but are not leads
+    pool = lead_like if len(lead_like) >= SHORTLIST_SIZE else rows
+    best = sorted(pool, key=lambda r: (-(r["score"] if r["score"] is not None else -1), -((r.get("values") or {}).get("qed_exact") or 0)))[:SHORTLIST_SIZE]
     await ops.mark([r["smiles"] for r in best], "shortlisted")
     s["data"]["shortlist"] = best
     s["steps"]["shortlist"]["note"] = f"kept the best {len(best)} by score"
