@@ -16,9 +16,12 @@ from sqlalchemy import text  # noqa: E402
 
 from app.core.db import session_scope  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.models.seed import seed_all  # noqa: E402
 
 
 async def main() -> None:
+    async with session_scope() as db:  # the property list a running server seeds at start
+        await seed_all(db)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url="http://check") as c:
         r = await c.post("/auth/signup", json={"email": "delete-check@example.com", "password": "Check-pw-123456!x", "name": "Check"})
         assert r.status_code == 201, r.text
