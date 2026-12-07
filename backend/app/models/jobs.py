@@ -153,6 +153,7 @@ class TrainingRun(IdMixin, CreatedAtMixin, Base):
     dataset_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("datasets.id", ondelete="SET NULL"))
     property_key: Mapped[str] = mapped_column(ForeignKey("properties.key", ondelete="RESTRICT"), nullable=False)
     name: Mapped[str | None] = mapped_column(String(120))
+    notes: Mapped[str | None] = mapped_column(Text)  # what the team learned from this run
     feature_map: Mapped[str] = mapped_column(String(40), nullable=False)
     qubits: Mapped[int] = mapped_column(Integer, nullable=False)
     layers: Mapped[int] = mapped_column(Integer, nullable=False)

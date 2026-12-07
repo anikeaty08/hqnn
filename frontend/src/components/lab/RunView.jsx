@@ -1,30 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { api } from '../../lib/api';
 import { TERMINAL, useAction, useApi } from '../../lib/hooks';
 import { label } from '../../lib/format';
 import { askLink } from '../../lib/links';
-import { Btn, ErrorNote, Input, Json, Loading, Notice, Panel, Status, useToast } from '../app/kit';
+import { Btn, ErrorNote, Json, Loading, Notice, Panel, Status, useToast } from '../app/kit';
 import { Compare } from './Compare';
+import { Describe } from './Describe';
 import { Promote } from './Promote';
 import { TestModel } from './TestModel';
 
-function Rename({ run, onSaved }) {
-  const [name, setName] = useState(run.name || '');
-  useEffect(() => setName(run.name || ''), [run.id, run.name]);
-  const [save, state] = useAction(() => api(`/quantum/runs/${run.id}`, { method: 'PATCH', body: { name } }), { onSuccess: onSaved });
-  return (
-    <form className="flex max-w-md gap-2" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <Input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="Name this run" aria-label="Run name" />
-      <Btn type="submit" variant="outline" loading={state.loading} disabled={name === (run.name || '')}>Save</Btn>
-    </form>
-  );
-}
-
 /** One training run from queue to verdict, whether it was just started or reopened later. */
-export function RunView({ runId, editable }) {
+export function RunView({ runId, editable, onChange }) {
   const toast = useToast();
   const run = useApi(`/quantum/runs/${runId}`, [runId]);
   const r = run.data?.id === runId ? run.data : null;
@@ -45,7 +34,7 @@ export function RunView({ runId, editable }) {
   return (
     <div className="space-y-6">
       <Panel caption="Experiment" title={r.name || `Learning ${label(r.config?.property_key)}`} actions={<Status value={r.status} />}>
-        {editable && <Rename run={r} onSaved={run.reload} />}
+        {editable ? <Describe run={r} onSaved={() => { run.reload(); onChange?.(); }} /> : r.notes && <p className="whitespace-pre-wrap text-[14px] text-ink/80">{r.notes}</p>}
         {r.status === 'queued' && <p className="mt-4 text-[14px] text-taupe">{r.queue_ahead ? `${r.queue_ahead} job${r.queue_ahead > 1 ? 's' : ''} ahead of yours.` : 'You are next. Starting can take about two minutes.'}</p>}
         {r.status === 'running' && <p className="mt-4 text-[14px] text-taupe">Training, {Math.round(r.progress_pct || 0)}% done.</p>}
         {r.status === 'awaiting_approval' && (

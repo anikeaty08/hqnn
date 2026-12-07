@@ -89,7 +89,7 @@ class RunsMixin:
         if job.status == "queued":  # a count only: heavy jobs run one at a time
             ahead = (await self.db.execute(select(func.count()).select_from(Job).where(
                 Job.queue == job.queue, Job.status.in_(("queued", "running")), Job.created_at < job.created_at))).scalar_one()
-        return {"name": run.name, "verdict": run_verdict(run.metrics), "queue_ahead": ahead, "created_at": run.created_at.isoformat(),
+        return {"name": run.name, "notes": run.notes, "verdict": run_verdict(run.metrics), "queue_ahead": ahead, "created_at": run.created_at.isoformat(),
                 "id": str(run.id), "job_id": str(job.id), "target_id": str(run.target_id) if run.target_id else None,
                 "status": job.status, "progress_pct": job.progress_pct, "config": run.settings,
                 "metrics": run.metrics, "sweep_id": str(run.sweep_id) if run.sweep_id else None, "promoted_model_id": str(run.promoted_model_id) if run.promoted_model_id else None,
@@ -102,8 +102,14 @@ class RunsMixin:
              .order_by(TrainingRun.created_at.desc()).limit(min(limit, 500)))
         return [(run, status) for run, status in (await self.db.execute(q)).all()]
 
-    async def rename(self, user_id: uuid.UUID, run_id: uuid.UUID, name: str) -> TrainingRun:
+    async def describe(self, user_id: uuid.UUID, run_id: uuid.UUID, name: str | None, notes: str | None) -> TrainingRun:
+        """Change a run's name or notes; None leaves that one as it is, an empty string clears it."""
         run = await self._run(user_id, run_id, "editor")
-        run.name = name.strip()[:120] or None
-        await audit.record(self.db, user_id, "training_run", run.id, "rename", after={"name": run.name})
+        changed = {}
+        if name is not None:
+            run.name = changed["name"] = name.strip()[:120] or None
+        if notes is not None:
+            run.notes = changed["notes"] = notes.strip()[:4000] or None
+        if changed:
+            await audit.record(self.db, user_id, "training_run", run.id, "update", after=changed)
         return run

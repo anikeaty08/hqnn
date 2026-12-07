@@ -39,8 +39,9 @@ class RunIn(CircuitIn):
     name: str | None = Field(default=None, max_length=120)
 
 
-class RenameIn(BaseModel):
-    name: str = Field(max_length=120)
+class DescribeIn(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    notes: str | None = Field(default=None, max_length=4000)
 
 
 class SweepIn(RunIn):
@@ -85,14 +86,14 @@ async def list_runs(project_id: uuid.UUID, user: User_, db: Db, limit: int = Que
              "target_id": str(r.target_id) if r.target_id else None, "property": r.property_key, "backend": r.backend, "feature_map": r.feature_map,
              "qubits": r.qubits, "layers": r.layers, "sweep_id": str(r.sweep_id) if r.sweep_id else None, "focus": bool((r.settings or {}).get("focus")),
              "primary": ((r.metrics or {}).get("quantum") or {}).get("primary"), "classical_primary": ((r.metrics or {}).get("classical") or {}).get("primary"),
-             "primary_metric": (r.metrics or {}).get("primary_metric"), "promoted": r.promoted_model_id is not None}
+             "primary_metric": (r.metrics or {}).get("primary_metric"), "notes": r.notes, "promoted": r.promoted_model_id is not None}
             for r, status in await QuantumService(db).list_runs(user.id, project_id, limit)]  # fmt: skip
 
 
 @router.patch("/runs/{run_id}")
-async def rename_run(run_id: uuid.UUID, body: RenameIn, user: User_, db: Db) -> dict:
-    run = await QuantumService(db).rename(user.id, run_id, body.name)
-    return {"id": str(run.id), "name": run.name}
+async def describe_run(run_id: uuid.UUID, body: DescribeIn, user: User_, db: Db) -> dict:
+    run = await QuantumService(db).describe(user.id, run_id, body.name, body.notes)
+    return {"id": str(run.id), "name": run.name, "notes": run.notes}
 
 
 @router.get("/sweeps")

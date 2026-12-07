@@ -24,7 +24,7 @@ SIMPLE = {
     ("share_link", "create"): "created a share link",
     ("share_link", "revoke"): "switched off a share link",
     ("report", "create"): "wrote a report",
-    ("training_run", "rename"): "renamed a training run",
+    ("training_run", "update"): "edited a training run’s name or notes",
     ("training_run", "promote"): "promoted a trained model",
     ("training_run", "approve_hardware"): "approved a hardware run",
 }

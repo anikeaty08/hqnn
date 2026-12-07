@@ -10,7 +10,7 @@ from app.config import get_settings
 from app.core.db import session_scope
 from app.services.quantum import LabConfig, QuantumService
 from app.services.quantum.promotion import is_platform_admin
-from tests.phases.helpers import ALICE, ASPIRIN, add, project
+from tests.phases.helpers import ALICE, ASPIRIN, EVE, add, project
 
 
 def ctx(user_id, pid) -> AppContext:
@@ -40,6 +40,20 @@ async def test_runs_and_sweeps_are_named_and_listed(client, users):
     assert "first try" in [r["name"] for r in runs] and all(r["status"] for r in runs)
     sweeps = (await client.get("/quantum/sweeps", params={"project_id": pid}, headers=ALICE)).json()
     assert [s["name"] for s in sweeps] == ["depth"]
+
+
+async def test_a_run_keeps_notes_and_a_name_independently(client, users):
+    pid = await project(client)
+    async with session_scope() as db:
+        run, _ = await QuantumService(db).start(users["alice"], uuid.UUID(pid), LabConfig("herg", qubits=2, name="first try", focus=True))
+        url = f"/quantum/runs/{run.id}"
+    assert (await client.patch(url, json={"notes": "ring beat linear"}, headers=ALICE)).status_code == 200
+    got = (await client.get(url, headers=ALICE)).json()
+    assert (got["name"], got["notes"]) == ("first try", "ring beat linear")
+    await client.patch(url, json={"name": "baseline"}, headers=ALICE)
+    row = (await client.get("/quantum/runs", params={"project_id": pid}, headers=ALICE)).json()[0]
+    assert (row["name"], row["notes"]) == ("baseline", "ring beat linear")
+    assert (await client.patch(url, json={"notes": "x"}, headers=EVE)).status_code == 404
 
 
 async def test_the_agent_saves_decisions_and_reads_them_back(client, users):
