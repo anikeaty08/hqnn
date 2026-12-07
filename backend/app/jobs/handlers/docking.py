@@ -36,7 +36,7 @@ async def run(ctx: JobContext) -> dict:
         if receptor is None:
             receptor = await asyncio.to_thread(PreparedReceptor, pdb_text, box)
             if "redock" not in ck:  # once per job: does this setup put the structure's own ligand back where it was?
-                ck["redock"] = await _redock(receptor, pdb_text, box, ctx.payload.get("exhaustiveness", 8))
+                ck["redock"] = await _redock(receptor, pdb_text, box, max(24, ctx.payload.get("exhaustiveness", 8)))  # a flexible ligand needs a harder search than a screen does
                 await ctx.storage.put(f"docking/{ctx.job_id}/redock.json", json.dumps(ck["redock"]).encode(), "application/json")
                 await ctx.save_checkpoint(ck)
         res = await asyncio.to_thread(receptor.dock, smiles, ctx.payload.get("exhaustiveness", 8))
