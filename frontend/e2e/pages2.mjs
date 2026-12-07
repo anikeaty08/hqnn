@@ -44,7 +44,7 @@ const text = (p) => p.evaluate(() => document.body.innerText);
 const until = (p, re, ms = 40000) => p.waitForFunction((src) => new RegExp(src, 'i').test(document.body.innerText), re.source, { timeout: ms }).catch(() => {});
 
 const a = await asUser(A);
-await a.goto(BASE + '/app/constraints', { waitUntil: 'domcontentloaded' }); await a.waitForTimeout(3500);
+await a.goto(BASE + '/app/constraints', { waitUntil: 'domcontentloaded' }); await until(a, /CNS-active/); await a.waitForTimeout(500);
 let t = await text(a); await a.screenshot({ path: `${OUT}/constraints.png` });
 check('Constraints: page loads with presets', /constraint/i.test(t) && /Oral|Lead|Fragment|preset/i.test(t), t.slice(0, 80).replace(/\s+/g, ' '));
 check('Constraints: no money text', !/\$\s?\d|\bcents?\b/i.test(t));
