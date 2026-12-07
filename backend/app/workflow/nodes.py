@@ -25,9 +25,9 @@ async def add(ops, s: dict, save) -> None:
     if not seed and p.get("seed_name"):
         try:
             seed = await ops.smiles_of(p["seed_name"])
-        except Exception:  # noqa: BLE001 - a failed lookup is not the end: generate without a seed
+        except Exception as exc:  # noqa: BLE001 - a failed lookup is not the end: generate without a seed
             seed = None
-            s["steps"]["add"]["note"] = f"could not look up {p['seed_name']}; generated without a seed"
+            s["steps"]["add"]["note"] = f"could not look up {p['seed_name']} ({str(exc)[:80]}); generated without a seed"
     d["seed_smiles"] = seed
     if seed and p.get("seed_name") and "generate_job" not in d:
         try:

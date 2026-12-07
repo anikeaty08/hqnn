@@ -48,9 +48,9 @@ class RealOps:
         await ACTIONS["set_project_goal"](self.ctx, goal=goal)
 
     async def smiles_of(self, name: str) -> str | None:
-        from app.agents.tool_impl import READ_IMPLS
+        from app.clients import pubchem
 
-        return (await READ_IMPLS["lookup_pubchem"](self.ctx, name=name)).get("smiles")
+        return (await pubchem.lookup_name(name)).smiles  # a name the workflow chose itself, not a structure the user pasted
 
     async def find_structure(self, query: str) -> str | None:
         from app.agents.tool_impl import READ_IMPLS
