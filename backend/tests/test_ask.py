@@ -655,8 +655,8 @@ async def test_a_running_turn_is_visible_on_the_chat_and_cleared_when_it_ends(us
             yield ("token", "ok")
             yield ("final", answer("Done."))
 
-    await ask(AskService(Peeking()), users["alice"], "first question")
-    assert seen["mid"]["working"] and seen["mid"]["text"] == "first question" and seen["second"] == "Conflict"
+    await ask(AskService(Peeking()), users["alice"], "what is the logP of aspirin")
+    assert seen["mid"]["working"] and seen["mid"]["text"] == "what is the logP of aspirin" and seen["second"] == "Conflict"
     async with session_scope() as db:
         cs = (await db.execute(select(ChatSession))).scalar_one()
     assert cs.working is None and describe(cs.working) == {"working": False, "interrupted": False}
