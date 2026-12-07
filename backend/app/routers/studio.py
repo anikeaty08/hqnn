@@ -9,7 +9,7 @@ from rdkit import Chem
 from app.core.deps import Db, User_, require_project
 from app.core.errors import Invalid
 from app.services.docking import DockingService
-from app.services.docking_history import DockingHistory
+from app.services.docking.history import DockingHistory
 from app.services.generation import GenerationRequest, GenerationService
 from app.services.jobs import JobService
 

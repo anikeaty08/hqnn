@@ -1,11 +1,11 @@
-"""The models a person can choose between (app.ml.catalog)."""
+"""The models a person can choose between (app.ml.serving.catalog)."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter
 
 from app.core.deps import User_
-from app.ml import catalog
+from app.ml.serving import catalog
 
 router = APIRouter(prefix="/models", tags=["models"])
 

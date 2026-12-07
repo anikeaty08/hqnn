@@ -15,9 +15,9 @@ from app.models.core import Molecule, ProjectMolecule, User
 from app.models.jobs import ExperimentSweep, GenerationRun, Job, TrainingRun
 from app.models.ml import PredictionRun, PredictionValue
 from app.models.support import Report
-from app.services.board import display_name
-from app.services.report_view import prediction_entry
-from app.services.verdict import verdict
+from app.services.workspace.board import display_name
+from app.services.report.view import prediction_entry
+from app.services.report.verdict import verdict
 
 KINDS = ("prediction", "screening", "generation", "docking", "route", "training", "sweep", "report")
 JOB_KIND = {"batch_screen": "screening", "generation": "generation", "docking": "docking", "retrosynthesis": "route", "training": "training"}

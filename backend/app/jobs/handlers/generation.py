@@ -15,7 +15,7 @@ from app.chem import descriptors, similarity
 from app.core.db import session_scope
 from app.generation.loop import LoopSettings, run_loop
 from app.generation.generator import ScaffoldGA
-from app.ml import catalog
+from app.ml.serving import catalog
 from app.jobs.runner import JobCancelled, JobContext, handles
 from app.models.core import Molecule, MoleculeLineage, Project
 from app.models.jobs import GenerationCandidate, GenerationRun

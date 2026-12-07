@@ -3,7 +3,7 @@ the report's own numbers, so the headline never says anything the table below do
 
 from __future__ import annotations
 
-from app.ml.meaning import SECTIONS, meaning
+from app.ml.serving.meaning import SECTIONS, meaning
 
 TOX21_MIN = 3  # single assay hits are common; this many together is worth a headline
 

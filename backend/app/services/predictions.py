@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, field
-from functools import lru_cache
-from pathlib import Path
 
 from rdkit import Chem
 from sqlalchemy import and_, or_, select
@@ -19,16 +17,18 @@ from app.chem import descriptors, similarity
 from app.config import get_settings
 from app.core.cache import cached
 from app.core.errors import Conflict
-from app.ml import catalog
-from app.ml.catalog import production_version
+from app.ml.serving import catalog
+from app.ml.serving.catalog import production_version
 from app.ml.errors import NoProductionModel
 from app.ml.tasks import TASK_BY_KEY
 from app.models.core import Project, ProjectMember
 from app.models.ml import Dataset, DatasetLabel, MLModel, PredictionRun, PredictionValue, Property
 from app.services.constraints import ConstraintService
 from app.services.molecules import MoleculeService
-from app.services.report_view import prediction_entry
-from app.services.verdict import sections, verdict
+from app.services.prediction.engines import _decode_prediction, _encode_prediction, get_engine, pinned_engine  # noqa: F401  (pinned_engine is re-exported)
+from app.services.prediction.rejections import explain_rejection
+from app.services.report.view import prediction_entry
+from app.services.report.verdict import sections, verdict
 
 DISCLAIMER = "Predictions are screening aids, not clinical evidence."
 
@@ -49,7 +49,7 @@ class Report:
     disclaimer: str = DISCLAIMER
     input_smiles: str | None = None  # exactly what was entered (or looked up by name), before cleaning
     rejection: dict | None = None  # set when the models cannot score this structure: why, and what to try
-    verdict: dict | None = None  # headline, concerns, trust and next steps (app.services.verdict)
+    verdict: dict | None = None  # headline, concerns, trust and next steps (app.services.report.verdict)
     sections: list[dict] = field(default_factory=list)  # prediction keys grouped for display
     model_id: str = "standard"
     model_name: str = "Standard"
@@ -60,69 +60,7 @@ class Report:
         return asdict(self)
 
 
-REJECTIONS = {
-    "too_small": ("Too small to score", "has only {heavy} heavy atom(s) after cleaning, and the models are trained on drug-like molecules of at least 3"),
-    "too_large": ("Too large to score", "has more than 100 heavy atoms; the models are trained on small molecules"),
-    "mol_weight_over_limit": ("Too heavy to score", "is heavier than 1,000 Da; the models are trained on small molecules"),
-    "non_organic_element": ("Contains elements the models do not know", "contains elements outside the organic set (C, H, N, O, F, P, S, Cl, Br, I)"),
-    "standardisation_failed": ("Could not be cleaned", "could not be standardised, so there is no reliable structure to score"),
-    "unparseable": ("Not a valid structure", "could not be read as a chemical structure"),
-}  # fmt: skip
-
-
-def explain_rejection(code: str, typed: str | None, cleaned: str, heavy: int) -> dict:
-    """Plain language for a structure the models refuse: what we understood and what to try instead."""
-    title, why = REJECTIONS.get(code, ("Cannot be scored", "cannot be scored by the models"))
-    parts = [f"The structure {why.format(heavy=heavy)}."]
-    if typed and typed.strip() != cleaned:
-        parts.insert(0, f"You entered {typed.strip()}. The platform keeps the largest organic fragment of a salt or mixture, which left {cleaned}.")
-    hint = ("Its exact properties are still calculated below and you can view and save it. For model predictions, try the active fragment or a smaller analogue."
-            if code in ("too_large", "mol_weight_over_limit") else
-            "Enter the organic active molecule: a drug name (e.g. caffeine), or a SMILES for the compound itself rather than its salt or an inorganic form.")
-    return {"code": code, "title": title, "message": " ".join(parts), "heavy_atoms": heavy, "hint": hint}  # fmt: skip
-
-
 MODEL_NAMES = {"quantum": "hqnn", "classical": "hqnn-classical"}  # registry names of the default model's two ensembles
-
-
-class _NoRuntimeEngine:
-    def predict(self, smiles: list[str]):
-        raise NoProductionModel("the ML runtime is not installed in this image")
-
-
-@lru_cache
-def get_engine(registry_name: str = "hqnn"):
-    """A production inference engine, loaded lazily (it raises NoProductionModel until a model has
-    been promoted). The quantum model and its classical twin are separate registry entries."""
-    spec = next((s for s in catalog.models() if registry_name in (s.quantum, s.classical)), catalog.STANDARD)
-    try:
-        return catalog.ENGINES[spec.engine](catalog.registry_root(), registry_name)
-    except ImportError:  # lean API image without the `ml` extra: RDKit-computed values only
-        return _NoRuntimeEngine()
-
-
-@lru_cache(maxsize=16)
-def pinned_engine(root: str, registry_name: str, version: str):
-    """An engine fixed to one trained version, for testing a run before (or without) promoting it."""
-    from app.ml.inference import InferenceEngine
-
-    return InferenceEngine(Path(root), registry_name, pin=version)
-
-
-def _encode_prediction(p) -> dict | None:
-    if p is None:
-        return None
-    from dataclasses import asdict
-
-    return asdict(p)
-
-
-def _decode_prediction(d: dict | None):
-    if d is None:
-        return None
-    from app.ml.inference import MoleculePrediction, TaskPrediction
-
-    return MoleculePrediction(**{**d, "tasks": {k: TaskPrediction(**v) for k, v in d["tasks"].items()}})
 
 
 class PredictionService:

@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.chem import constraints as cons
 from app.chem import descriptors
 from app.core.deps import require_project
-from app.ml import catalog
+from app.ml.serving import catalog
 from app.core.errors import NotFound
 from app.ml.tasks import TASK_BY_KEY
 from app.models.core import Project, ProjectMolecule

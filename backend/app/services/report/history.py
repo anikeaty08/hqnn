@@ -15,13 +15,13 @@ from app.chem import descriptors, similarity
 from app.core import keypolicy
 from app.core.deps import get_role, require_project
 from app.core.errors import NotFound
-from app.ml import catalog
+from app.ml.serving import catalog
 from app.models.ml import MLModel, PredictionRun, PredictionValue
 from app.services.constraints import ConstraintService
 from app.services.molecules import MoleculeService
 from app.services.predictions import PredictionService, Report
-from app.services.report_view import prediction_entry
-from app.services.verdict import sections, verdict
+from app.services.report.view import prediction_entry
+from app.services.report.verdict import sections, verdict
 
 
 class PredictionHistory:

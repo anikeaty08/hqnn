@@ -73,7 +73,7 @@ async def load_subject(db: AsyncSession, user_id: uuid.UUID, subject: dict | Non
             raise NotFound("subject not found")
         s = {"pdb_id": d.pdb_id, "best_score_kcal_per_mol": d.best_score, "contacts": (d.contacts or [])[:15], "box": d.box}
     elif kind == "docking_job":
-        from app.services.docking_history import DockingHistory
+        from app.services.docking.history import DockingHistory
 
         d_job = await DockingHistory(db).job_summary(user_id, sid)  # checks the user may see it
         s = {"pdb_id": d_job["pdb_id"], "status": d_job["status"], "redock_check_of_the_crystal_ligand": d_job["redock"],

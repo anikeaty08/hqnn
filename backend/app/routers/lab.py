@@ -35,6 +35,12 @@ class RunIn(CircuitIn):
     train_fraction: float = Field(default=1.0, gt=0, le=1)
     shots: int = Field(default=100, ge=1, le=10000)
     device_arn: str | None = None
+    focus: bool = True  # learn only this property (fast); False trains all of them, needed to promote
+    name: str | None = Field(default=None, max_length=120)
+
+
+class RenameIn(BaseModel):
+    name: str = Field(max_length=120)
 
 
 class SweepIn(RunIn):
@@ -49,7 +55,7 @@ class PromoteIn(BaseModel):
 
 def _lab(b: RunIn) -> LabConfig:
     return LabConfig(b.property_key, b.feature_map, b.qubits, b.layers, b.entanglement, b.backend, b.noise_p,
-                     b.seed, b.epochs, b.members, b.train_fraction, b.shots, b.device_arn, target_id=b.target_id)
+                     b.seed, b.epochs, b.members, b.train_fraction, b.shots, b.device_arn, target_id=b.target_id, focus=b.focus, name=b.name)
 
 
 @router.post("/preview")
@@ -75,8 +81,23 @@ async def start_run(body: RunIn, user: User_, db: Db) -> dict:
 
 @router.get("/runs")
 async def list_runs(project_id: uuid.UUID, user: User_, db: Db, limit: int = Query(100, le=500)) -> list[dict]:
-    return [{"id": str(r.id), "target_id": str(r.target_id) if r.target_id else None, "property": r.property_key, "backend": r.backend, "feature_map": r.feature_map, "qubits": r.qubits, "layers": r.layers, "sweep_id": str(r.sweep_id) if r.sweep_id else None,
-             "primary": ((r.metrics or {}).get("quantum") or {}).get("primary"), "promoted": r.promoted_model_id is not None} for r in await QuantumService(db).list_runs(user.id, project_id, limit)]  # fmt: skip
+    return [{"id": str(r.id), "name": r.name, "status": status, "created_at": r.created_at.isoformat(), "job_id": str(r.job_id),
+             "target_id": str(r.target_id) if r.target_id else None, "property": r.property_key, "backend": r.backend, "feature_map": r.feature_map,
+             "qubits": r.qubits, "layers": r.layers, "sweep_id": str(r.sweep_id) if r.sweep_id else None, "focus": bool((r.settings or {}).get("focus")),
+             "primary": ((r.metrics or {}).get("quantum") or {}).get("primary"), "classical_primary": ((r.metrics or {}).get("classical") or {}).get("primary"),
+             "primary_metric": (r.metrics or {}).get("primary_metric"), "promoted": r.promoted_model_id is not None}
+            for r, status in await QuantumService(db).list_runs(user.id, project_id, limit)]  # fmt: skip
+
+
+@router.patch("/runs/{run_id}")
+async def rename_run(run_id: uuid.UUID, body: RenameIn, user: User_, db: Db) -> dict:
+    run = await QuantumService(db).rename(user.id, run_id, body.name)
+    return {"id": str(run.id), "name": run.name}
+
+
+@router.get("/sweeps")
+async def list_sweeps(project_id: uuid.UUID, user: User_, db: Db) -> list[dict]:
+    return await QuantumService(db).list_sweeps(user.id, project_id)
 
 
 @router.get("/runs/{run_id}")

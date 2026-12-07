@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     mem0_history_path: str = "/tmp/mem0_history.db"
     literature_autogrow: bool = True  # papers found by a live PubMed search are added to the RAG index in the background
     prepared_dir: str = "./data/prepared"  # output of `python -m app.ml.cli build`
+    platform_admin_emails: str = ""  # comma-separated; the only people who may promote a model for everyone
     registry_dir: str = ""  # model registry root; default <local_storage_dir>/models
     redis_url: str = ""  # local Docker: Redis-backed queues; realtime fan-out stays on Postgres NOTIFY everywhere
     # shared cache (app/core/cache.py): ElastiCache in AWS; empty → REDIS_URL; both empty → per-process memory

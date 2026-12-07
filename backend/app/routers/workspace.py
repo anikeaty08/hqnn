@@ -8,10 +8,10 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
 from app.core.deps import Db, User_
-from app.services.board import BoardService
-from app.services.journey import JourneyService
-from app.services.prediction_history import PredictionHistory
-from app.services.results import ResultsService
+from app.services.workspace.board import BoardService
+from app.services.workspace.journey import JourneyService
+from app.services.report.history import PredictionHistory
+from app.services.workspace.results import ResultsService
 
 router = APIRouter(tags=["workspace"])
 

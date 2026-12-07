@@ -6,7 +6,6 @@ reclaims resume from the per-epoch checkpoint (jobs.md)."""
 from __future__ import annotations
 
 import asyncio
-import uuid
 from pathlib import Path
 
 from sqlalchemy import select
@@ -60,6 +59,8 @@ async def run(ctx: JobContext) -> dict:
     prepared_dir = Path(get_settings().prepared_dir)
     await ensure_prepared(ctx.storage, prepared_dir)
     prepared = load_prepared(prepared_dir)
+    if lab.focus:  # only this property's labels, so only the molecules that have one: minutes instead of hours
+        prepared = focus_on(prepared, lab.property_key)
     if lab.backend == "real_hardware":  # a small demonstration subset only
         import numpy as np
 
@@ -108,10 +109,19 @@ async def run(ctx: JobContext) -> dict:
     return {"result_url": f"/quantum/runs/{tr.id}", **{k: summary[k] for k in ("property", "primary_metric")}, "quantum": summary["quantum"]["primary"], "classical": summary["classical"]["primary"]}
 
 
+def focus_on(prepared, property_key: str):
+    import numpy as np
+
+    rows = np.flatnonzero(prepared.table[property_key].notna().to_numpy())
+    out = _subset(prepared, rows)
+    for key in TASK_BY_KEY:
+        if key != property_key and key in out.table:
+            out.table[key] = np.nan
+    return out
+
+
 def _subset(prepared, rows):
     from app.ml.pipeline import Prepared
 
     return Prepared(prepared.table.iloc[rows].reset_index(drop=True), prepared.desc[rows], prepared.fp[rows], {**prepared.manifest, "subset": True})
 
-
-_ = uuid

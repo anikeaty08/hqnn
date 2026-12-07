@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from app.ml.meaning import read_yes_no
-from app.ml.size_domain import label_for_confidence
+from app.ml.serving.meaning import read_yes_no
+from app.ml.serving.size_domain import label_for_confidence
 from app.ml.tasks import TASK_BY_KEY
 
 

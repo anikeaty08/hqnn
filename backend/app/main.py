@@ -43,6 +43,26 @@ async def _recover_undispatched(stop: asyncio.Event) -> None:
             pass
 
 
+async def _follow_models(stop: asyncio.Event) -> None:
+    """Pick up a promoted or newly published model from shared storage (app.ml.serving.sync)."""
+    from app.clients.storage import get_storage
+    from app.ml.register import sync
+    from app.ml.serving import catalog
+    from app.ml.serving.sync import refresh
+
+    while not stop.is_set():
+        try:
+            if changed := await refresh(get_storage(), catalog.registry_root()):
+                log.info("now serving: %s", ", ".join(changed))
+                await sync()
+        except Exception:  # noqa: BLE001 - keep serving what we have
+            log.warning("model refresh failed", exc_info=True)
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=60)
+        except TimeoutError:
+            pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     s = get_settings()
@@ -53,6 +73,7 @@ async def lifespan(app: FastAPI):
     await hub.start_listener(asyncpg_dsn(s.database_url))
     recovery_stop = asyncio.Event()
     recovery_task = asyncio.create_task(_recover_undispatched(recovery_stop))
+    models_task = asyncio.create_task(_follow_models(recovery_stop)) if s.app_env != "test" else None
     try:  # models promoted outside the Quantum Lab (offline training) get their database rows
         from app.ml.register import sync
 
@@ -72,6 +93,8 @@ async def lifespan(app: FastAPI):
     yield
     recovery_stop.set()
     await recovery_task
+    if models_task:
+        await models_task
     await hub.stop()
     await dispose()
 

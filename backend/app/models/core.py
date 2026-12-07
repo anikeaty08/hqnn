@@ -32,7 +32,7 @@ class Project(IdMixin, CreatedAtMixin, Base):
     description: Mapped[str | None] = mapped_column(Text)
     ai_instructions: Mapped[str | None] = mapped_column(Text)  # what Ask AI and the agent follow in this project's chats and runs
     goal: Mapped[str | None] = mapped_column(Text)  # what the team is trying to find, in their own words
-    default_model: Mapped[str | None] = mapped_column(String(100))  # model id from app.ml.catalog; None = the platform default
+    default_model: Mapped[str | None] = mapped_column(String(100))  # model id from app.ml.serving.catalog; None = the platform default
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)

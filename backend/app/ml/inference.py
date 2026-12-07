@@ -20,7 +20,7 @@ from app.ml.ensemble import predict_ensemble
 from app.ml.errors import NoProductionModel  # noqa: F401  (re-exported for callers)
 from app.ml.fit import load_artifact
 from app.ml.registry import ModelCard, Registry
-from app.ml.size_domain import check_size, label_for_confidence
+from app.ml.serving.size_domain import check_size, label_for_confidence
 from app.ml.tasks import TASKS, Kind
 
 MIN_TRAIN_LABELS = 50  # do not report a task the model barely saw
@@ -45,7 +45,7 @@ class MoleculePrediction:
     tasks: dict[str, TaskPrediction] = field(default_factory=dict)
     qed_check: dict[str, float] | None = None
     warnings: list[str] = field(default_factory=list)
-    size: str = "typical"  # typical | large | beyond (app.ml.size_domain)
+    size: str = "typical"  # typical | large | beyond (app.ml.serving.size_domain)
 
 
 @dataclass(slots=True)

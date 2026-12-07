@@ -78,7 +78,7 @@ class ProjectService:
         if goal is not None:
             p.goal = goal.strip() or None
         if default_model is not None:
-            from app.ml.catalog import require_model
+            from app.ml.serving.catalog import require_model
 
             p.default_model = require_model(default_model).id if default_model.strip() else None
         await audit.record(self.db, user_id, "project", p.id, "update", before=before, after={"name": p.name, "description": p.description, "goal": p.goal})
