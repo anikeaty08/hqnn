@@ -31,21 +31,29 @@ async def screen_molecules(ctx: AppContext, smiles: list[str] | None = None, con
     pid = _project(ctx)
     smiles = [s.strip() for s in (smiles or []) if s and s.strip()][:100]
     remaining = None
+    from_stage = stage if not smiles else None
     async with session_scope() as db:
         await require_project(db, ctx.user_id, pid, "editor")
         if not smiles and stage:
             smiles, total = await _project_smiles(db, ctx, stage, offset, 100)
             remaining = max(0, total - offset - len(smiles))
+            picked = len(smiles)
         if not smiles:
             raise Invalid("give the molecules to screen (SMILES), or a stage to take them from")
         cs, cs_name = await _constraint_set(db, ctx, pid, None, constraints)
         rows = await ScreeningService(db).screen_chunk(ctx.user_id, pid, smiles, [None] * len(smiles), cs, None)
+    if from_stage:  # screened molecules leave their stage, so what is left starts where this page started
+        async with session_scope() as db:
+            _, now_total = await _project_smiles(db, ctx, from_stage, 0, 1)
+        moved = now_total < total
+        remaining = max(0, now_total - (0 if moved else offset + picked))
+        next_offset = 0 if moved else offset + picked
     keep = ("mol_weight", "logp", "tpsa", "qed_exact", "sa_score")
     out = [{"smiles": r.smiles, "passed": r.passed_hard, "failed_rules": r.failed_rules, "score": None if r.soft_score is None else round(r.soft_score, 3),
             "values": {k: round(r.values[k], 2) for k in keep if k in r.values}} for r in rows]
     return {"status": "done", "constraints": cs_name, "screened": len(out), "passed": sum(1 for r in out if r["passed"]), "molecules": out,
             "note": "screened molecules are now in the project at the 'screened' stage",
-            **({"remaining": remaining, "next_offset": offset + len(out), "next": f"{remaining} more at this stage: call screen_molecules again with offset={offset + len(out)}"} if remaining else {})}
+            **({"remaining": remaining, "next_offset": next_offset, "next": f"{remaining} more at this stage: call screen_molecules again with stage and offset={next_offset}"} if remaining else {})}
 
 
 async def decide_molecule(ctx: AppContext, smiles: str, decision: str, reason: str) -> dict:

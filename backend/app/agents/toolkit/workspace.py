@@ -110,7 +110,7 @@ async def list_project_molecules(ctx: AppContext, stage: str | None = None, offs
         total = (await db.execute(select(func.count()).select_from(ProjectMolecule).where(*where))).scalar_one()
         rows = (await db.execute(
             select(Molecule.canonical_smiles, ProjectMolecule.label, ProjectMolecule.stage, ProjectMolecule.decision).join(Molecule, Molecule.id == ProjectMolecule.molecule_id)
-            .where(*where).order_by(ProjectMolecule.created_at, ProjectMolecule.id).offset(offset).limit(limit)
+            .where(*where).order_by(ProjectMolecule.added_at, ProjectMolecule.id).offset(offset).limit(limit)
         )).all()  # fmt: skip
     out = [{"smiles": s, "name": n, "stage": st, "decision": d} for s, n, st, d in rows]
     more = max(0, total - offset - len(out))

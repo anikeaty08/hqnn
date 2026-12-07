@@ -56,7 +56,7 @@ async def _project_smiles(db, ctx: AppContext, stage: str, offset: int, limit: i
     where = (ProjectMolecule.project_id == _project(ctx), ProjectMolecule.stage == stage, ProjectMolecule.deleted_at.is_(None), or_(ProjectMolecule.decision.is_(None), ProjectMolecule.decision != "drop"))
     total = (await db.execute(select(func.count()).select_from(ProjectMolecule).where(*where))).scalar_one()
     rows = (await db.execute(select(Molecule.canonical_smiles).join(Molecule, Molecule.id == ProjectMolecule.molecule_id).where(*where)
-                             .order_by(ProjectMolecule.created_at, ProjectMolecule.id).offset(max(0, offset)).limit(limit))).scalars().all()
+                             .order_by(ProjectMolecule.added_at, ProjectMolecule.id).offset(max(0, offset)).limit(limit))).scalars().all()
     return list(rows), total
 
 
