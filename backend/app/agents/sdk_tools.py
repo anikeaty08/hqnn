@@ -134,6 +134,18 @@ async def get_job_result(ctx: RunContextWrapper[AppContext], job_id: str) -> str
 
 
 @function_tool
+async def list_project_molecules(ctx: RunContextWrapper[AppContext], stage: Optional[str] = None, offset: int = 0, limit: int = 50) -> str:
+    """The project's molecules with their SMILES, a page at a time. Use it to read everything a generation job made (stage "new"): the reply says when more remain and which offset to use next.
+
+    Args:
+        stage: Optional funnel stage: new, screened, shortlisted, docked or lead.
+        offset: How many to skip (start at 0).
+        limit: Rows per page (max 100).
+    """
+    return _dump(await safe_call(ctx.context, "list_project_molecules", {"stage": stage, "offset": offset, "limit": limit}))
+
+
+@function_tool
 async def search_project_knowledge(ctx: RunContextWrapper[AppContext], query: str, k: int = 5) -> str:
     """Passages of the project's own reference documents most relevant to a question. Cite them by document title.
 
@@ -289,7 +301,7 @@ async def update_plan(ctx: RunContextWrapper[AppContext], items: list[PlanItem])
 
 
 TOOLS = [predict_properties, explain_atoms, similar_drugs, lookup_pubchem, search_literature, search_web, compare_molecules,
-         get_project_overview, query_results, get_job_result, search_project_knowledge,
+         get_project_overview, query_results, get_job_result, list_project_molecules, search_project_knowledge,
          compute_descriptors, check_constraints, standardize_molecule, substructure_search, similarity_search,
          chembl_bioactivity, uniprot_target, pdb_structures, pubmed_search,
          get_model_card, compare_quantum_classical, update_plan]

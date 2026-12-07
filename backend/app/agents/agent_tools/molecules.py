@@ -22,14 +22,16 @@ async def save_to_project(ctx: RunContextWrapper[AppContext], smiles: list[str],
 
 
 @function_tool
-async def screen_molecules(ctx: RunContextWrapper[AppContext], smiles: list[str], constraints: Optional[str] = None) -> str:
-    """Screen a short list of molecules (up to 100) against a constraint set now, and save them to the project as screened. Use the Batch Screening page for big libraries.
+async def screen_molecules(ctx: RunContextWrapper[AppContext], smiles: Optional[list[str]] = None, constraints: Optional[str] = None, stage: Optional[str] = None, offset: int = 0) -> str:
+    """Screen molecules against a constraint set now and mark them screened. Give up to 100 SMILES, or leave smiles out and name a `stage` to screen the project's own molecules (for example "new" after a generation job): 100 per call, and the reply says what remains and the offset to continue from.
 
     Args:
-        smiles: SMILES of the molecules to screen.
+        smiles: SMILES of the molecules to screen (optional when stage is given).
         constraints: Constraint set name: "Oral drug" (default), "Drug-like", "CNS-active", or one of the project's own.
+        stage: Screen the project's molecules at this stage: new, screened, shortlisted, docked or lead.
+        offset: With stage: how many of that stage to skip (continue where the last call stopped).
     """
-    return _dump(await act_call(ctx.context, "screen_molecules", {"smiles": smiles, "constraints": constraints}))
+    return _dump(await act_call(ctx.context, "screen_molecules", {"smiles": smiles, "constraints": constraints, "stage": stage, "offset": offset}))
 
 
 @function_tool

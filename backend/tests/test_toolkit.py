@@ -253,3 +253,29 @@ async def test_a_turn_streams_its_plan_and_stores_a_trace_of_every_tool_call(cli
     assert trace["calls"] == [{"tool": "compute_descriptors", "args": {"smiles": ["CCO"]}, "status": "done", "result": {"summary": "done", "detail": "CCO"}, "duration_ms": 12}]
     assert trace["tool_ms_total"] == 12
     assert (await client.get(f"/chat/messages/{done['message_id']}/trace", headers=E)).status_code == 404
+
+
+async def test_every_molecule_of_a_project_is_reachable_page_by_page_and_screening_takes_a_stage(client, users):
+    from app.agents.actions import ACTIONS
+    from app.core.db import session_scope
+    from app.services.molecules import MoleculeService
+
+    pid = await mkproject(client)
+    smiles = ["C" * (i + 2) + "O" for i in range(7)]
+    async with session_scope() as db:
+        for s in smiles:
+            m = await MoleculeService(db).get_or_create(s)
+            await MoleculeService(db).add_to_project(uuid.UUID(pid), m.id, users["alice"])
+    c = ctx_for(users["alice"], pid)
+    seen, off = [], 0
+    while True:
+        page = await IMPLS["list_project_molecules"](c, stage="new", offset=off, limit=3)
+        seen += [m["smiles"] for m in page["molecules"]]
+        if "next_offset" not in page:
+            break
+        off = page["next_offset"]
+    assert page["total"] == 7 and len(seen) == 7 and len(set(seen)) == 7  # nothing cut off, nothing twice
+    res = await ACTIONS["screen_molecules"](c, stage="new")
+    assert res["screened"] == 7 and "remaining" not in res
+    with pytest.raises(Invalid):
+        await ACTIONS["screen_molecules"](c)

@@ -54,6 +54,7 @@ TOOLS: dict[str, ToolSpec] = {
         # workspace awareness
         ToolSpec("get_project_overview", **READ, est_seconds=lambda a: 1, description="The project: molecules by stage, targets, recent jobs"),
         ToolSpec("query_results", **READ, est_seconds=lambda a: 1, description="Project molecules ranked by a property's latest value"),
+        ToolSpec("list_project_molecules", **READ, est_seconds=lambda a: 1, description="The project's molecules with SMILES, paged"),
         ToolSpec("get_job_result", **READ, est_seconds=lambda a: 1, description="A job's status and stored result"),
         ToolSpec("search_project_knowledge", **READ, est_seconds=lambda a: 2, description="Relevant passages of the project's reference documents"),
         # exact chemistry

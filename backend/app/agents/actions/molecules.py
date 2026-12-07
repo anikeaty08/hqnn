@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.agents.actions.common import MAX_SAVE, _constraint_set, _molecule_ids, _project
+from app.agents.actions.common import MAX_SAVE, _constraint_set, _molecule_ids, _project, _project_smiles
 from app.agents.context import AppContext
 from app.core.db import session_scope
 from app.core.deps import require_project
@@ -23,23 +23,29 @@ async def save_to_project(ctx: AppContext, smiles: list[str], stage: str = "shor
         return {"status": "done", "saved": len(ids), "stage": stage}
 
 
-async def screen_molecules(ctx: AppContext, smiles: list[str], constraints: str | None = None) -> dict:
-    """Screen a short list of molecules against a constraint set right now (up to 100). Larger libraries use the Batch Screening page."""
+async def screen_molecules(ctx: AppContext, smiles: list[str] | None = None, constraints: str | None = None, stage: str | None = None, offset: int = 0) -> dict:
+    """Screen molecules against a constraint set right now: up to 100 given as SMILES, or up to 100 of the project's own at a stage
+    (the reply says how many remain, so a longer list is screened in turns). Larger libraries can also use the Batch Screening page."""
     from app.services.screening import ScreeningService
 
     pid = _project(ctx)
     smiles = [s.strip() for s in (smiles or []) if s and s.strip()][:100]
-    if not smiles:
-        raise Invalid("give the molecules to screen (SMILES)")
+    remaining = None
     async with session_scope() as db:
         await require_project(db, ctx.user_id, pid, "editor")
+        if not smiles and stage:
+            smiles, total = await _project_smiles(db, ctx, stage, offset, 100)
+            remaining = max(0, total - offset - len(smiles))
+        if not smiles:
+            raise Invalid("give the molecules to screen (SMILES), or a stage to take them from")
         cs, cs_name = await _constraint_set(db, ctx, pid, None, constraints)
         rows = await ScreeningService(db).screen_chunk(ctx.user_id, pid, smiles, [None] * len(smiles), cs, None)
     keep = ("mol_weight", "logp", "tpsa", "qed_exact", "sa_score")
     out = [{"smiles": r.smiles, "passed": r.passed_hard, "failed_rules": r.failed_rules, "score": None if r.soft_score is None else round(r.soft_score, 3),
             "values": {k: round(r.values[k], 2) for k in keep if k in r.values}} for r in rows]
     return {"status": "done", "constraints": cs_name, "screened": len(out), "passed": sum(1 for r in out if r["passed"]), "molecules": out,
-            "note": "screened molecules are now in the project at the 'screened' stage"}
+            "note": "screened molecules are now in the project at the 'screened' stage",
+            **({"remaining": remaining, "next_offset": offset + len(out), "next": f"{remaining} more at this stage: call screen_molecules again with offset={offset + len(out)}"} if remaining else {})}
 
 
 async def decide_molecule(ctx: AppContext, smiles: str, decision: str, reason: str) -> dict:

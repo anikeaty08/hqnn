@@ -96,6 +96,27 @@ async def query_results(ctx: AppContext, property: str, project_id: str | None =
     return {"property": property, "order": order, "results": out, **({"note": note} if note else {})}
 
 
+async def list_project_molecules(ctx: AppContext, stage: str | None = None, offset: int = 0, limit: int = 50, project_id: str | None = None) -> dict:
+    """The project's molecules with their SMILES, a page at a time (all of them are reachable: raise `offset` by `limit`)."""
+    pid = _project_id(ctx, project_id)
+    if stage is not None and stage not in STAGES:
+        raise Invalid(f"stage must be one of {', '.join(STAGES)}")
+    limit, offset = max(1, min(int(limit), 100)), max(0, int(offset))
+    where = [ProjectMolecule.project_id == pid, ProjectMolecule.deleted_at.is_(None), (ProjectMolecule.decision.is_(None)) | (ProjectMolecule.decision != "drop")]
+    if stage:
+        where.append(ProjectMolecule.stage == stage)
+    async with session_scope() as db:
+        await require_project(db, ctx.user_id, pid, "viewer")
+        total = (await db.execute(select(func.count()).select_from(ProjectMolecule).where(*where))).scalar_one()
+        rows = (await db.execute(
+            select(Molecule.canonical_smiles, ProjectMolecule.label, ProjectMolecule.stage, ProjectMolecule.decision).join(Molecule, Molecule.id == ProjectMolecule.molecule_id)
+            .where(*where).order_by(ProjectMolecule.created_at, ProjectMolecule.id).offset(offset).limit(limit)
+        )).all()  # fmt: skip
+    out = [{"smiles": s, "name": n, "stage": st, "decision": d} for s, n, st, d in rows]
+    more = max(0, total - offset - len(out))
+    return {"total": total, "offset": offset, "returned": len(out), "molecules": out, **({"next_offset": offset + len(out), "note": f"{more} more: call again with offset={offset + len(out)}"} if more else {})}
+
+
 async def get_job_result(ctx: AppContext, job_id: str) -> dict:
     """A job's status and its stored result (screening table, generation rounds, docking pose, training metrics)."""
     from app.services.jobs import JobService
@@ -110,6 +131,8 @@ async def get_job_result(ctx: AppContext, job_id: str) -> dict:
         except NotFound:
             raise
     result = _trim(job.result or {})
+    if job.kind == "generation":  # the candidates are saved in the project: they are read there, all of them
+        result = {**(result if isinstance(result, dict) else {}), "note": "the generated molecules are saved in the project at stage 'new'; read all of them with list_project_molecules(stage='new') and screen them with screen_molecules(stage='new')"}
     return {"id": str(job.id), "kind": job.kind, "status": job.status, "progress_pct": round(job.progress_pct or 0, 1), "error": job.error, "result": result}
 
 

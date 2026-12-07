@@ -9,6 +9,7 @@ IMPLS = {
     "get_project_overview": workspace.get_project_overview,
     "query_results": workspace.query_results,
     "get_job_result": workspace.get_job_result,
+    "list_project_molecules": workspace.list_project_molecules,
     "search_project_knowledge": workspace.search_project_knowledge,
     # exact chemistry
     "compute_descriptors": chemistry.compute_descriptors,

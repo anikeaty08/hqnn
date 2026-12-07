@@ -47,6 +47,19 @@ async def _constraint_set(db, ctx: AppContext, pid: uuid.UUID, constraint_set_id
     return pick.id, pick.name
 
 
+async def _project_smiles(db, ctx: AppContext, stage: str, offset: int, limit: int) -> tuple[list[str], int]:
+    """SMILES of the project's molecules at a stage (dropped ones left out), one page, and how many are in the stage."""
+    from sqlalchemy import func
+
+    from app.models.core import Molecule
+
+    where = (ProjectMolecule.project_id == _project(ctx), ProjectMolecule.stage == stage, ProjectMolecule.deleted_at.is_(None), or_(ProjectMolecule.decision.is_(None), ProjectMolecule.decision != "drop"))
+    total = (await db.execute(select(func.count()).select_from(ProjectMolecule).where(*where))).scalar_one()
+    rows = (await db.execute(select(Molecule.canonical_smiles).join(Molecule, Molecule.id == ProjectMolecule.molecule_id).where(*where)
+                             .order_by(ProjectMolecule.created_at, ProjectMolecule.id).offset(max(0, offset)).limit(limit))).scalars().all()
+    return list(rows), total
+
+
 async def _molecule_ids(db, ctx: AppContext, smiles: list[str] | None, stage: str, top_k: int) -> list[uuid.UUID]:
     from app.services.molecules import MoleculeService
 
