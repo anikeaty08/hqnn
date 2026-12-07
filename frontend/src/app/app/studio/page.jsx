@@ -8,6 +8,7 @@ import { useAction, useApi } from '../../../lib/hooks';
 import { num, pct, short } from '../../../lib/format';
 import { Badge, Btn, Empty, ErrorNote, Field, Input, Json, Loading, Notice, PageHeader, Panel, Segmented, Select, Stagger, Table, Tabs, Toggle, useToast } from '../../../components/app/kit';
 import Molecule2D from '../../../components/app/Molecule2D';
+import MoleculeView from '../../../components/app/MoleculeView';
 import { JobCard, WithProject, canEdit } from '../../../components/app/common';
 
 function Funnel({ stages }) {
@@ -50,7 +51,7 @@ function Results({ runId, tick = 0 }) {
             <Stagger className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" deps={[d.candidates.length, passedOnly]}>
               {d.candidates.map((c) => (
                 <div key={c.molecule_id + c.round} className="rounded-xl border border-ink/10 p-3">
-                  <Molecule2D smiles={c.smiles} width={260} height={140} />
+                  <MoleculeView smiles={c.smiles} width={260} height={170} />
                   <div className="mt-2 flex items-center justify-between"><span className="font-mono text-[11px] text-taupe">round {c.round}</span><span className="font-serif text-[1.15rem]">{num(c.score)}</span></div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     <Badge tone={c.passed_hard ? 'ink' : 'muted'}>{c.passed_hard ? 'passes hard rules' : 'fails hard'}</Badge>
@@ -148,7 +149,7 @@ function Retro({ project }) {
       <Panel caption="Synthesis" title="Route search" className="h-fit">
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); start(); }}>
           <Field label="Target molecule (SMILES)"><Input mono required value={smiles} onChange={(e) => setSmiles(e.target.value)} /></Field>
-          <div className="rounded-xl border border-ink/10 bg-paper/60 p-2"><Molecule2D smiles={smiles} width={340} height={130} /></div>
+          <div className="rounded-xl border border-ink/10 bg-paper/60 p-2"><MoleculeView smiles={smiles} width={340} height={170} /></div>
           <Field label={`Time limit · ${limit}s`}><input type="range" min="15" max="600" step="15" value={limit} onChange={(e) => setLimit(e.target.value)} className="w-full accent-ink" /></Field>
           <ErrorNote error={state.error} />
           <Btn type="submit" loading={state.loading} disabled={!canEdit(project)} className="w-full">Find routes</Btn>

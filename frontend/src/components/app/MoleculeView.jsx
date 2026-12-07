@@ -16,8 +16,11 @@ export default function MoleculeView({ smiles, width = 420, height = 260, dark =
     if (mode !== '3d' || !box.current) return undefined;
     let dead = false;
     setState({ loading: true, error: null });
+    const wait = new Promise((r) => setTimeout(r, 450)); // while typing, wait for a pause
     (async () => {
       try {
+        await wait;
+        if (dead) return;
         const [lib, data] = await Promise.all([import('3dmol'), api('/molecules/3d', { query: { smiles } })]);
         if (dead || !box.current) return;
         const $3Dmol = lib.default || lib;

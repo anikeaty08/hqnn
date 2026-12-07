@@ -133,7 +133,7 @@ function AddMolecule({ open, projectId, onClose, onAdded }) {
     >
       <div className="space-y-4">
         <Field label="SMILES"><Input mono required value={form.smiles} onChange={set('smiles')} placeholder="CC(=O)Oc1ccccc1C(=O)O" /></Field>
-        {form.smiles.trim() && <div className="rounded-xl border border-ink/10 bg-paper p-2"><Molecule2D smiles={form.smiles.trim()} width={420} height={160} /></div>}
+        {form.smiles.trim() && <div className="rounded-xl border border-ink/10 bg-paper p-2"><MoleculeView smiles={form.smiles.trim()} width={420} height={180} /></div>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name"><Input value={form.name} onChange={set('name')} placeholder="aspirin" /></Field>
           <Field label="Label"><Input value={form.label} onChange={set('label')} placeholder="Lead A-12" /></Field>

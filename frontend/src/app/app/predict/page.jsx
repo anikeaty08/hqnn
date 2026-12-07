@@ -116,7 +116,7 @@ function PredictInner() {
             )}
           </div>
           <div className="flex min-h-[300px] items-center justify-center bg-paper/50 p-6">
-            {smiles.trim() ? <Molecule2D smiles={smiles.trim()} width={460} height={300} /> : <p className="text-[14px] text-taupe">The structure appears here as you type.</p>}
+            {smiles.trim() ? <MoleculeView smiles={smiles.trim()} width={460} height={300} /> : <p className="text-[14px] text-taupe">The structure appears here as you type.</p>}
           </div>
         </form>
       </Panel>
@@ -330,7 +330,7 @@ function Report({ report: r, model, setId, onStudio }) {
           <ul className="grid gap-3 sm:grid-cols-2">
             {r.similar_drugs.map((d) => (
               <li key={d.name} className="rounded-xl border border-ink/10 p-3">
-                <Molecule2D smiles={d.smiles} width={240} height={120} />
+                <MoleculeView smiles={d.smiles} width={240} height={160} />
                 <div className="mt-2 flex items-center justify-between">
                   <span className="text-[14px] font-medium capitalize">{d.name}</span>
                   <span className="font-mono text-[11px] text-taupe">{pct(d.similarity)}</span>
