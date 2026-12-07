@@ -49,7 +49,7 @@ class ExportService:
                 .limit(1)
             )).scalar_one_or_none()
             vals = {v.property_key: v.value for v in (await self.db.execute(select(PredictionValue).where(PredictionValue.run_id == run.id))).scalars()} if run else {}
-            data.append({"smiles": m.canonical_smiles, "inchikey": m.inchikey, "name": m.name or "", "label": pm.label or "", "notes": pm.notes or "", "stage": pm.stage, "values": vals})
+            data.append({"smiles": m.canonical_smiles, "inchikey": m.inchikey, "name": pm.label or "", "label": pm.label or "", "notes": pm.notes or "", "stage": pm.stage, "values": vals})
         base = f"project-{project_id}"
         if fmt == "json":
             return json.dumps(data, indent=2, default=str), "application/json", f"{base}.json"

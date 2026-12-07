@@ -59,7 +59,6 @@ class ToolCall(IdMixin, CreatedAtMixin, Base):
 
     session_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True)
     message_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("chat_messages.id", ondelete="SET NULL"), index=True)  # the answer it served
-    agent_step_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_steps.id", ondelete="CASCADE"), index=True)
     tool: Mapped[str] = mapped_column(String(100), nullable=False)
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     args: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
@@ -67,43 +66,6 @@ class ToolCall(IdMixin, CreatedAtMixin, Base):
     status: Mapped[str] = mapped_column(String(24), default="proposed", nullable=False, index=True)
     approved_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-
-class AgentRun(IdMixin, CreatedAtMixin, Base):
-    __tablename__ = "agent_runs"
-
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
-    job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), unique=True)
-    goal: Mapped[str] = mapped_column(Text, nullable=False)
-    playbook: Mapped[str] = mapped_column(String(80), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="awaiting_plan_approval", nullable=False, index=True)
-    budget_cents: Mapped[int] = mapped_column(Integer, nullable=False)
-    spent_cents: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    constraint_set_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("constraint_sets.id", ondelete="SET NULL"))
-    report_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("reports.id", ondelete="SET NULL"))
-    parameters: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
-
-
-class AgentStep(IdMixin, CreatedAtMixin, Base):
-    __tablename__ = "agent_steps"
-    __table_args__ = (UniqueConstraint("agent_run_id", "step_no", name="uq_agent_run_step"),)
-
-    agent_run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("agent_runs.id", ondelete="CASCADE"), nullable=False, index=True)
-    step_no: Mapped[int] = mapped_column(Integer, nullable=False)
-    tool: Mapped[str] = mapped_column(String(100), nullable=False)
-    args: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
-    summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False, index=True)
-    needs_approval: Mapped[bool] = mapped_column(default=False, nullable=False)
-    est_cents: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    actual_cents: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    est_seconds: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-    approved_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    child_job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"), index=True)
-    result_ref: Mapped[dict | None] = mapped_column(JSON)
-    no_progress_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
 class MemoryFact(IdMixin, CreatedAtMixin, Base):
@@ -172,4 +134,3 @@ class LiteratureChunk(IdMixin, Base):
     chunk_no: Mapped[int] = mapped_column(Integer, nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM), nullable=False)
-

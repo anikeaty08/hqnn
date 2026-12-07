@@ -14,6 +14,7 @@ from app.core.errors import Invalid, NotFound
 from app.models.core import Molecule, Target
 from app.models.jobs import DockingRun, GenerationRun, Job, TrainingRun
 from app.models.ml import Dataset, MLModel, PredictionRun, PredictionValue
+from app.services.molecules import MoleculeService
 
 KINDS = ("molecule", "prediction_run", "job", "generation_run", "docking_run", "training_run", "model", "dataset", "target", "chart")
 MAX_CHART_CHARS = 20_000
@@ -46,7 +47,7 @@ async def load_subject(db: AsyncSession, user_id: uuid.UUID, subject: dict | Non
         m = (await db.execute(select(Molecule).where(Molecule.id == sid))).scalar_one_or_none()
         if m is None:
             raise NotFound("subject not found")
-        s = {"smiles": m.canonical_smiles, "inchikey": m.inchikey, "formula": m.formula, "name": m.name}
+        s = {"smiles": m.canonical_smiles, "inchikey": m.inchikey, "formula": m.formula, "name": await MoleculeService(db).label_for(user_id, m.id)}
     elif kind == "prediction_run":
         r = (await db.execute(select(PredictionRun).where(PredictionRun.id == sid))).scalar_one_or_none()
         if r is None or not await _can(db, user_id, r.project_id, r.requested_by):

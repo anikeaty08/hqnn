@@ -23,6 +23,8 @@ class ProjectPatch(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     ai_instructions: str | None = Field(default=None, max_length=8000)  # "" clears them
+    goal: str | None = Field(default=None, max_length=2000)  # "" clears it
+    default_model: str | None = Field(default=None, max_length=100)  # "" = the platform default
 
 
 class DocumentIn(BaseModel):
@@ -69,7 +71,7 @@ class StageIn(BaseModel):
 
 
 def _project(p, role: str) -> dict:
-    return {"id": str(p.id), "name": p.name, "description": p.description, "ai_instructions": p.ai_instructions, "role": role,
+    return {"id": str(p.id), "name": p.name, "description": p.description, "ai_instructions": p.ai_instructions, "goal": p.goal, "default_model": p.default_model, "role": role,
             "created_at": p.created_at.isoformat()}  # fmt: skip
 
 
@@ -122,7 +124,7 @@ async def get(project_id: uuid.UUID, user: User_, db: Db) -> dict:
 
 @router.patch("/{project_id}")
 async def patch(project_id: uuid.UUID, body: ProjectPatch, user: User_, db: Db) -> dict:
-    p = await ProjectService(db).update(user.id, project_id, body.name, body.description)
+    p = await ProjectService(db).update(user.id, project_id, body.name, body.description, goal=body.goal, default_model=body.default_model)
     if body.ai_instructions is not None:
         p = await ProjectKnowledge(db).set_instructions(user.id, project_id, body.ai_instructions)
     _, role = await ProjectService(db).get(user.id, project_id)
@@ -227,25 +229,9 @@ async def add_molecule(project_id: uuid.UUID, body: AddMoleculeIn, user: User_, 
 
     await require_project(db, user.id, project_id, "editor")
     svc = MoleculeService(db)
-    m = await svc.get_or_create(body.smiles, body.name)
-    pm = await svc.add_to_project(project_id, m.id, user.id, body.label, body.notes)
+    m = await svc.get_or_create(body.smiles)
+    pm = await svc.add_to_project(project_id, m.id, user.id, body.label or body.name, body.notes)
     return {"molecule_id": str(m.id), "smiles": m.canonical_smiles, "inchikey": m.inchikey, "stage": pm.stage}
-
-
-@router.get("/{project_id}/board")
-async def board(project_id: uuid.UUID, user: User_, db: Db) -> dict:
-    """The Discovery Board: one column per funnel stage, molecules as cards."""
-    from sqlalchemy import select
-
-    from app.core.deps import require_project
-    from app.models.core import STAGES, Molecule, ProjectMolecule
-
-    await require_project(db, user.id, project_id, "viewer")
-    rows = (await db.execute(select(ProjectMolecule, Molecule).join(Molecule, Molecule.id == ProjectMolecule.molecule_id).where(ProjectMolecule.project_id == project_id, ProjectMolecule.deleted_at.is_(None)))).all()
-    cols: dict[str, list] = {s: [] for s in STAGES}
-    for pm, m in rows:
-        cols[pm.stage].append({"molecule_id": str(m.id), "smiles": m.canonical_smiles, "name": m.name, "label": pm.label})
-    return {"stages": list(STAGES), "columns": cols}
 
 
 @router.put("/{project_id}/molecules/{molecule_id}/stage")

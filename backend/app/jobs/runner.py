@@ -43,7 +43,7 @@ class JobCancelled(Exception):
 
 
 class JobParked(Exception):
-    """A long-lived job (a Discovery run) waiting on a child job or an approval. It holds no worker:
+    """A long-lived job waiting on another job or an approval. It holds no worker:
     the message is deleted and whatever finishes the wait re-queues it."""
 
 
@@ -209,7 +209,6 @@ class JobRunner:
             async with session_scope() as db:
                 await db.execute(update(Job).where(Job.id == job.id, Job.status == "running").values(status="parked", attempts=0))
             await self._ack(msg)
-            await self._recheck_parked(job.id)
             return "parked"
         except JobCancelled:
             await self._finish(job.id, "cancelled")  # keeps whatever the handler already produced
@@ -254,7 +253,6 @@ class JobRunner:
                 job.finished_at = job.finished_at or utcnow()
                 if result is not None:
                     job.result = result
-                await self._wake_parent_step(db, job, "cancelled")
                 return
             job.status, job.finished_at, job.error = status, utcnow(), error
             if status == "failed" and job.kind == "validation":
@@ -268,33 +266,12 @@ class JobRunner:
             await audit.record(db, None, "job", job.id, f"finish:{status}", actor_kind="system")
             await emit(db, job.owner_id, "job.done", {"job_id": str(job.id), "status": status, "result_url": (result or {}).get("result_url"), "error": error}, job.id)
             text = notification_text(job.kind, status, result or {})
-            if job.kind != "agent_run":
-                db.add(Notification(user_id=job.owner_id, job_id=job.id, text=text))
-            await self._wake_parent_step(db, job, status)
+            db.add(Notification(user_id=job.owner_id, job_id=job.id, text=text))
             alert = await _email_alert(db, job, status, text)
         if alert is not None:  # after the commit: a slow or failing mail server never touches the job's transaction
             from app.clients.email import send_email
 
             await send_email(*alert)
-
-    async def _wake_parent_step(self, db, job: Job, status: str) -> None:
-        await wake_parent_step(db, job, status)
-
-    async def _recheck_parked(self, job_id: uuid.UUID) -> None:
-        """Close the lost-wakeup window: the awaited child may have finished after the engine committed
-        `waiting_job` but before this run flipped running → parked, when `requeue_parked` matched no row."""
-        from app.models.ai import AgentRun, AgentStep
-
-        try:
-            async with session_scope() as db:
-                rows = (await db.execute(
-                    select(AgentStep, Job).join(AgentRun, AgentRun.id == AgentStep.agent_run_id).join(Job, Job.id == AgentStep.child_job_id)
-                    .where(AgentRun.job_id == job_id, AgentStep.status == "waiting_job", Job.status.in_(("succeeded", "failed", "cancelled")))
-                )).all()  # fmt: skip
-                for _step, child in rows:
-                    await wake_parent_step(db, child, child.status)
-        except Exception:
-            log.exception("parked-run recheck failed for job %s", job_id)
 
     async def run_forever(self, stop: asyncio.Event) -> None:
         """Long-poll loop with periodic recovery of committed-but-unsent jobs."""
@@ -324,25 +301,7 @@ class JobRunner:
             await self.handle(msg)
 
 
-async def wake_parent_step(db, job: Job, status: str) -> None:
-    """A Discovery step waiting on this job moves on; the run itself held no worker meanwhile."""
-    from app.models.ai import AgentRun, AgentStep
-
-    step = (await db.execute(select(AgentStep).where(AgentStep.child_job_id == job.id, AgentStep.status == "waiting_job"))).scalar_one_or_none()
-    if step is None:
-        return
-    step.status = "done" if status == "succeeded" else "failed"
-    step.actual_cents = max(step.actual_cents, job.actual_cents or step.est_cents)
-    step.result_ref = {"job_id": str(job.id), "status": status, "result": job.result or {}, "error": job.error}
-    step.summary = step.summary or f"{job.kind} {status}"
-    run = (await db.execute(select(AgentRun).where(AgentRun.id == step.agent_run_id))).scalar_one()
-    run.spent_cents += step.actual_cents - step.est_cents if step.actual_cents > step.est_cents else 0
-    await emit(db, run.user_id, "agent.step", {"run_id": str(run.id), "n": step.step_no, "status": step.status, "summary": step.summary}, run.job_id)
-    if run.job_id:
-        await requeue_parked(db, run.job_id)
-
-
-EMAIL_KINDS = {"batch_screen", "generation", "docking", "training", "retrosynthesis", "report", "agent_run"}
+EMAIL_KINDS = {"batch_screen", "generation", "docking", "training", "retrosynthesis", "report"}
 
 
 async def _email_alert(db, job: Job, status: str, text: str) -> tuple[str, str, str, str] | None:
@@ -362,8 +321,6 @@ async def _email_alert(db, job: Job, status: str, text: str) -> tuple[str, str, 
     from app.emails.templates import job_finished
     from app.models.core import Project
 
-    if job.kind == "agent_run":
-        text = "Every step has run and the research report is ready." if status == "succeeded" else "The campaign stopped with an error. Open it to see which step failed."
     project = (await db.get(Project, job.project_id)).name if job.project_id else None
     link = f"{s.app_url.rstrip('/')}/app/jobs?job={job.id}"
     mail = job_finished(job.kind, status, text, job.result or {}, link, project)

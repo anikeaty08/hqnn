@@ -1,45 +1,40 @@
-"""Molecules are stored once, keyed on the standardised InChIKey (data-model.md decision 1).
-Per-project context (label, notes, stage) lives on `project_molecules`, never on the molecule."""
+"""Molecules are stored once, keyed on the standardised InChIKey (data-model.md decision 1), and shared by
+every account. Anything a person writes (label, notes, stage, decision) lives on `project_molecules`,
+never on the molecule, or one team would read another's words."""
 
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
 
-from sqlalchemy import func, select
-from sqlalchemy.dialects import postgresql, sqlite
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chem.standardize import standardise_with_stats
 from app.core.errors import Invalid, NotFound
 from app.models.base import utcnow
-from app.models.core import STAGES, Molecule, ProjectMolecule, StageHistory
+from app.models.core import STAGES, Molecule, ProjectMember, ProjectMolecule, StageHistory
 from app.services import audit
-
-_ = (postgresql, sqlite, func, timedelta)
 
 
 class MoleculeService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def get_or_create(self, smiles: str, name: str | None = None) -> Molecule:
+    async def get_or_create(self, smiles: str) -> Molecule:
         """Standardise, key, and return the shared row (creating it on first sight)."""
         std = standardise_with_stats(smiles.strip())
         if std.error:
             raise Invalid(std.message or "invalid structure", details={"code": std.error})
         existing = (await self.db.execute(select(Molecule).where(Molecule.inchikey == std.inchikey))).scalar_one_or_none()
         if existing:
-            if name and not existing.name:
-                existing.name = name
             return existing
         from rdkit import Chem
         from rdkit.Chem import inchi, rdMolDescriptors
 
         mol = Chem.MolFromSmiles(std.smiles)
         row = Molecule(inchikey=std.inchikey, canonical_smiles=std.smiles, inchi=inchi.MolToInchi(mol),
-                       formula=rdMolDescriptors.CalcMolFormula(mol), name=name)  # fmt: skip
+                       formula=rdMolDescriptors.CalcMolFormula(mol))  # fmt: skip
         self.db.add(row)
         try:
             async with self.db.begin_nested():
@@ -56,11 +51,23 @@ class MoleculeService:
             raise NotFound("molecule not found")
         return m
 
+    async def label_for(self, user_id: uuid.UUID, molecule_id: uuid.UUID, project_id: uuid.UUID | None = None) -> str | None:
+        """What this user's own projects call the molecule (the given project first). Never anyone else's name."""
+        q = (select(ProjectMolecule.label).join(ProjectMember, ProjectMember.project_id == ProjectMolecule.project_id)
+             .where(ProjectMember.user_id == user_id, ProjectMember.accepted_at.is_not(None), ProjectMolecule.molecule_id == molecule_id,
+                    ProjectMolecule.label.is_not(None), ProjectMolecule.deleted_at.is_(None)))
+        if project_id:
+            q = q.where(ProjectMolecule.project_id == project_id)
+        return (await self.db.execute(q.order_by(ProjectMolecule.added_at).limit(1))).scalar_one_or_none()
+
     async def add_to_project(self, project_id: uuid.UUID, molecule_id: uuid.UUID, user_id: uuid.UUID | None,
                              label: str | None = None, notes: str | None = None) -> ProjectMolecule:  # fmt: skip
         row = (await self.db.execute(select(ProjectMolecule).where(ProjectMolecule.project_id == project_id,
                                                                     ProjectMolecule.molecule_id == molecule_id))).scalar_one_or_none()  # fmt: skip
+        label = (label or "").strip()[:200] or None
         if row is not None:
+            if label and not row.label:
+                row.label = label
             if row.deleted_at is not None:  # re-adding a trashed molecule restores it
                 row.deleted_at = None
                 await audit.record(self.db, user_id, "project_molecule", row.id, "restore")

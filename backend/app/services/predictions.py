@@ -12,20 +12,23 @@ from functools import lru_cache
 from pathlib import Path
 
 from rdkit import Chem
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.chem import constraints as cons
 from app.chem import descriptors, similarity
 from app.config import get_settings
 from app.core.cache import cached
 from app.core.errors import Conflict
+from app.ml import catalog
+from app.ml.catalog import production_version
 from app.ml.errors import NoProductionModel
 from app.ml.tasks import TASK_BY_KEY
-from app.models.base import utcnow
+from app.models.core import Project, ProjectMember
 from app.models.ml import Dataset, DatasetLabel, MLModel, PredictionRun, PredictionValue, Property
 from app.services.constraints import ConstraintService
 from app.services.molecules import MoleculeService
+from app.services.report_view import prediction_entry
+from app.services.verdict import sections, verdict
 
 DISCLAIMER = "Predictions are screening aids, not clinical evidence."
 
@@ -46,6 +49,10 @@ class Report:
     disclaimer: str = DISCLAIMER
     input_smiles: str | None = None  # exactly what was entered (or looked up by name), before cleaning
     rejection: dict | None = None  # set when the models cannot score this structure: why, and what to try
+    verdict: dict | None = None  # headline, concerns, trust and next steps (app.services.verdict)
+    sections: list[dict] = field(default_factory=list)  # prediction keys grouped for display
+    model_id: str = "standard"
+    model_name: str = "Standard"
 
     def as_dict(self) -> dict:
         from dataclasses import asdict
@@ -73,7 +80,7 @@ def explain_rejection(code: str, typed: str | None, cleaned: str, heavy: int) ->
             "hint": "Enter the organic active molecule: a drug name (e.g. caffeine), or a SMILES for the compound itself rather than its salt or an inorganic form."}  # fmt: skip
 
 
-MODEL_NAMES = {"quantum": "hqnn", "classical": "hqnn-classical"}  # registry names of the two ensembles
+MODEL_NAMES = {"quantum": "hqnn", "classical": "hqnn-classical"}  # registry names of the default model's two ensembles
 
 
 class _NoRuntimeEngine:
@@ -85,13 +92,11 @@ class _NoRuntimeEngine:
 def get_engine(registry_name: str = "hqnn"):
     """A production inference engine, loaded lazily (it raises NoProductionModel until a model has
     been promoted). The quantum model and its classical twin are separate registry entries."""
+    spec = next((s for s in catalog.models() if registry_name in (s.quantum, s.classical)), catalog.STANDARD)
     try:
-        from app.ml.inference import InferenceEngine
+        return catalog.ENGINES[spec.engine](catalog.registry_root(), registry_name)
     except ImportError:  # lean API image without the `ml` extra: RDKit-computed values only
         return _NoRuntimeEngine()
-
-    root = Path(get_settings().local_storage_dir) / "models"
-    return InferenceEngine(root, registry_name)
 
 
 @lru_cache(maxsize=16)
@@ -100,14 +105,6 @@ def pinned_engine(root: str, registry_name: str, version: str):
     from app.ml.inference import InferenceEngine
 
     return InferenceEngine(Path(root), registry_name, pin=version)
-
-
-def production_version(registry_name: str) -> str | None:
-    p = Path(get_settings().local_storage_dir) / "models" / registry_name / "PRODUCTION"
-    try:
-        return p.read_text().strip() or None
-    except OSError:
-        return None
 
 
 def _encode_prediction(p) -> dict | None:
@@ -127,14 +124,16 @@ def _decode_prediction(d: dict | None):
 
 
 class PredictionService:
-    def __init__(self, db: AsyncSession, engine=None):
+    def __init__(self, db: AsyncSession, engine=None, spec: catalog.ModelSpec | None = None):
         self.db = db
         self._engine = engine
+        self.spec = spec or catalog.STANDARD  # which catalog model scores the molecules
 
     def _engine_for(self, which: str):
         if self._engine is not None:  # tests inject one engine for the quantum slot
             return self._engine if which == "quantum" else None
-        return get_engine(MODEL_NAMES[which])
+        registry_name = self.spec.registry(which)
+        return get_engine(registry_name) if registry_name else None
 
     def _predict(self, smiles: str, which: str = "quantum"):
         eng = self._engine_for(which)
@@ -149,18 +148,19 @@ class PredictionService:
         """The same molecule under the same production model version always gives the same numbers,
         so they come from the shared cache after the first time. The key holds the version, so
         promoting a new model needs no invalidation: its first prediction is simply a miss."""
-        version = None if self._engine is not None else production_version(MODEL_NAMES[which])
+        registry_name = self.spec.registry(which)
+        version = None if self._engine is not None or registry_name is None else production_version(registry_name)
         if version is None:  # no promoted model (or an injected test engine): nothing to key on
             return self._predict(smiles, which)
 
         async def produce():
             return self._predict(smiles, which)
 
-        return await cached("prediction", (MODEL_NAMES[which], version, smiles), get_settings().cache_ttl_prediction_s, produce,
+        return await cached("prediction2", (registry_name, version, smiles), get_settings().cache_ttl_prediction_s, produce,
                             encode=_encode_prediction, decode=_decode_prediction)  # fmt: skip
 
     async def predict(self, user_id: uuid.UUID, smiles: str, project_id: uuid.UUID | None = None, constraint_set_id: uuid.UUID | None = None,
-                      job_id: uuid.UUID | None = None, model: str = "quantum", name: str | None = None) -> Report:  # fmt: skip
+                      job_id: uuid.UUID | None = None, model: str = "quantum", name: str | None = None, model_id: str | None = None) -> Report:  # fmt: skip
         if model not in ("quantum", "classical", "both"):
             from app.core.errors import Invalid
 
@@ -169,9 +169,12 @@ class PredictionService:
             from app.core.deps import require_project
 
             await require_project(self.db, user_id, project_id, "editor")
+            if model_id is None:  # the project's own default, unless the caller picked one
+                model_id = (await self.db.execute(select(Project.default_model).where(Project.id == project_id))).scalar_one_or_none()
+        self.spec = catalog.require_model(model_id) if model_id else self.spec
         if constraint_set_id is not None:  # another user's rules are never readable through a prediction
             await ConstraintService(self.db).get(user_id, constraint_set_id)
-        mol_row = await MoleculeService(self.db).get_or_create(smiles, name)
+        mol_row = await MoleculeService(self.db).get_or_create(smiles)
         mol = Chem.MolFromSmiles(mol_row.canonical_smiles)
         computed = descriptors.compute(mol)
         # "both" shows the circuit and its matched classical twin side by side, the point of the study
@@ -189,7 +192,7 @@ class PredictionService:
         model_row = await self._production_model(primary)
         run = PredictionRun(molecule_id=mol_row.id, model_id=model_row.id if model_row else None, requested_by=user_id, project_id=project_id,
                             job_id=job_id, constraint_set_id=constraint_set_id, in_domain=pred.in_domain if pred else None,
-                            config={"model": model, "smiles": mol_row.canonical_smiles, "constraint_set_id": str(constraint_set_id) if constraint_set_id else None})  # fmt: skip
+                            config={"model": model, "model_id": self.spec.id, "smiles": mol_row.canonical_smiles, "size": pred.size if pred else None, "warnings": list(pred.warnings) if pred else [], "constraint_set_id": str(constraint_set_id) if constraint_set_id else None})  # fmt: skip
         self.db.add(run)
         await self.db.flush()
 
@@ -200,10 +203,7 @@ class PredictionService:
         if pred:
             for key, tp in pred.tasks.items():
                 self.db.add(PredictionValue(run_id=run.id, property_key=key, value=tp.value, confidence=tp.confidence, source="model"))
-                t = TASK_BY_KEY[key]
-                predictions[key] = {"name": t.name, "value": tp.value, "kind": tp.kind, "confidence": tp.confidence,
-                                    "confidence_label": tp.confidence_label, "unit": t.unit, "source": "model",
-                                    "label": ("toxic/active" if tp.value >= 0.5 else "inactive") if tp.kind == "classification" else None}  # fmt: skip
+                predictions[key] = prediction_entry(key, tp.value, tp.confidence, tp.confidence_label, tp.kind)
                 if twin is not None and key in twin.tasks:
                     predictions[key]["classical"] = {"value": twin.tasks[key].value, "confidence": twin.tasks[key].confidence,
                                                      "confidence_label": twin.tasks[key].confidence_label}  # fmt: skip
@@ -219,7 +219,7 @@ class PredictionService:
             }  # fmt: skip
         if project_id:
             pm = MoleculeService(self.db)
-            await pm.add_to_project(project_id, mol_row.id, user_id)
+            await pm.add_to_project(project_id, mol_row.id, user_id, label=name)
             await pm.advance_if_earlier(project_id, mol_row.id, "screened")
 
         report = Report(
@@ -227,13 +227,16 @@ class PredictionService:
             model_version=model_row.version if model_row else None, computed=computed, predictions=predictions,
             evidence={"experimental": await self.experimental(mol_row.id)}, constraints=constraints_out,
             similar_drugs=[{"name": n.name, "smiles": n.smiles, "similarity": round(n.similarity, 3)} for n in similarity.nearest(mol_row.canonical_smiles, 5)],
-            warnings=warnings, input_smiles=smiles.strip(),
+            warnings=warnings, input_smiles=smiles.strip(), model_id=self.spec.id, model_name=self.spec.name,
         )  # fmt: skip
         if rejected:
             report.rejection = explain_rejection(rejected, smiles, mol_row.canonical_smiles, mol.GetNumHeavyAtoms())
             report.similar_drugs = []  # "nearest drugs" to an ion or a fragment are all 0% and mean nothing
         if pred and pred.qed_check:
             report.computed["qed_check"] = pred.qed_check
+        if not rejected:
+            report.sections = sections(predictions)
+            report.verdict = verdict(predictions, pred.in_domain if pred else None, pred.size if pred else None, constraints_out)
         return report
 
     async def experimental(self, molecule_id: uuid.UUID) -> list[dict]:
@@ -245,7 +248,7 @@ class PredictionService:
 
     async def _production_model(self, which: str = "quantum") -> MLModel | None:
         """The row of the model that produced this run's numbers (quantum and classical are separate rows)."""
-        q = select(MLModel).where(MLModel.status == "production", MLModel.name == MODEL_NAMES[which]).order_by(MLModel.created_at.desc()).limit(1)
+        q = select(MLModel).where(MLModel.status == "production", MLModel.name == self.spec.registry(which)).order_by(MLModel.created_at.desc()).limit(1)
         return (await self.db.execute(q)).scalar_one_or_none()
 
     async def _ensure_properties(self, keys: dict[str, None]) -> None:
@@ -263,7 +266,9 @@ class PredictionService:
 
     async def history(self, user_id: uuid.UUID, molecule_id: uuid.UUID, limit: int = 50) -> list[PredictionRun]:
         """Insert-only runs: a history view is a SELECT. Re-run pre-fills from `config`."""
-        q = select(PredictionRun).where(PredictionRun.molecule_id == molecule_id, PredictionRun.requested_by == user_id)
+        mine = select(ProjectMember.project_id).where(ProjectMember.user_id == user_id, ProjectMember.accepted_at.is_not(None))
+        q = select(PredictionRun).where(PredictionRun.molecule_id == molecule_id,
+                                        or_(and_(PredictionRun.project_id.is_(None), PredictionRun.requested_by == user_id), PredictionRun.project_id.in_(mine)))
         return list((await self.db.execute(q.order_by(PredictionRun.created_at.desc()).limit(limit))).scalars())
 
     async def rerun_config(self, user_id: uuid.UUID, run_id: uuid.UUID) -> dict:
@@ -272,5 +277,3 @@ class PredictionService:
             raise Conflict("run not found")
         return dict(run.config or {})
 
-
-_ = (cons, utcnow)

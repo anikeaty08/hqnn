@@ -85,7 +85,7 @@ async def structure_3d(smiles: str, user: User_) -> dict:
 
 @router.post("/molecules/standardise")
 async def standardise(body: PredictIn, user: User_, db: Db) -> dict:
-    m = await MoleculeService(db).get_or_create(body.smiles, body.name)
+    m = await MoleculeService(db).get_or_create(body.smiles)
     return {"molecule_id": str(m.id), "smiles": m.canonical_smiles, "inchikey": m.inchikey, "formula": m.formula}
 
 

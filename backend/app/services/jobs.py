@@ -169,8 +169,7 @@ class JobService:
         return list((await self.db.execute(q)).scalars())
 
     async def cancel(self, user_id: uuid.UUID, job_id: uuid.UUID) -> Job:
-        """Sets status; the worker checks it between chunks and stops cleanly, keeping what it made.
-        Cancelling a Discovery run also cancels the job its current step started."""
+        """Sets status; the worker checks it between chunks and stops cleanly, keeping what it made."""
         job = (await self.db.execute(select(Job).where(Job.id == job_id, Job.owner_id == user_id))).scalar_one_or_none()
         if job is None:
             raise NotFound("job not found")
@@ -183,14 +182,6 @@ class JobService:
             await mark_validation_failed(self.db, job.id)
         await audit.record(self.db, user_id, "job", job.id, "cancel")
         await emit(self.db, user_id, "job.done", {"job_id": str(job.id), "status": "cancelled"}, job.id)
-        if job.kind == "agent_run":
-            from app.models.ai import AgentRun, AgentStep
-
-            run = (await self.db.execute(select(AgentRun).where(AgentRun.job_id == job.id))).scalar_one_or_none()
-            if run:
-                for (child,) in (await self.db.execute(select(AgentStep.child_job_id).where(
-                        AgentStep.agent_run_id == run.id, AgentStep.child_job_id.is_not(None)))).all():  # fmt: skip
-                    await self.cancel(user_id, child)
         return job
 
     async def retry(self, user_id: uuid.UUID, job_id: uuid.UUID) -> Job:
@@ -238,9 +229,6 @@ class JobService:
                 await mark_validation_failed(self.db, j.id)
             await audit.record(self.db, None, "job", j.id, "finish:failed", actor_kind="system")
             await emit(self.db, j.owner_id, "job.done", {"job_id": str(j.id), "status": "failed", "error": j.error}, j.id)
-            from app.jobs.runner import wake_parent_step
-
-            await wake_parent_step(self.db, j, "failed")
         stale = [j for j in stale if j not in poison]
         for j in stale:
             await get_queue().send(j.queue, {"job_id": str(j.id), "kind": j.kind})

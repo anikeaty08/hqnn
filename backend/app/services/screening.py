@@ -16,9 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.chem import constraints as cons
 from app.chem import descriptors
 from app.core.deps import require_project
+from app.ml import catalog
 from app.core.errors import NotFound
 from app.ml.tasks import TASK_BY_KEY
-from app.models.core import ProjectMolecule
+from app.models.core import Project, ProjectMolecule
 from app.models.ml import PredictionRun, PredictionValue
 from app.services.constraints import ConstraintService
 from app.services.molecules import MoleculeService
@@ -47,8 +48,10 @@ class ScreeningService:
         from app.services.predictions import PredictionService, get_engine
 
         mols = MoleculeService(self.db)
-        rows = [await mols.get_or_create(s, n) for s, n in zip(smiles, names, strict=True)]
-        eng = self.engine or get_engine("hqnn")
+        rows = [await mols.get_or_create(s) for s in smiles]
+        labels = dict(zip((r.id for r in rows), names, strict=True))
+        spec = catalog.require_model((await self.db.execute(select(Project.default_model).where(Project.id == project_id))).scalar_one_or_none())
+        eng = self.engine or get_engine(spec.quantum)
         try:
             preds = await asyncio.to_thread(eng.predict, [r.canonical_smiles for r in rows])  # off the event loop
         except NoProductionModel:
@@ -59,7 +62,7 @@ class ScreeningService:
         for row, pred in zip(rows, preds, strict=True):
             computed = descriptors.compute(Chem.MolFromSmiles(row.canonical_smiles))["values"]
             run = PredictionRun(molecule_id=row.id, requested_by=user_id, project_id=project_id, job_id=job_id, constraint_set_id=constraint_set_id,
-                                in_domain=pred.in_domain if pred else None, config={"batch": True})  # fmt: skip
+                                in_domain=pred.in_domain if pred else None, config={"batch": True, "model_id": spec.id, "size": getattr(pred, "size", None)})  # fmt: skip
             self.db.add(run)
             await self.db.flush()
             await ps._ensure_properties({**{k: None for k in computed}, **({k: None for k in pred.tasks} if pred else {})})
@@ -75,7 +78,7 @@ class ScreeningService:
             if constraint_set_id:
                 _, ev = await ConstraintService(self.db).evaluate_and_store(constraint_set_id, row.id, run.id, values)
                 passed, soft, failed = ev.passed_hard, ev.soft_score, [r.rule.property_key for r in ev.results if not r.passed and r.rule.kind == "hard"]
-            await mols.add_to_project(project_id, row.id, user_id)
+            await mols.add_to_project(project_id, row.id, user_id, label=labels.get(row.id))
             await mols.advance_if_earlier(project_id, row.id, "screened")
             out.append(ScreenedRow(row.id, row.canonical_smiles, values, passed, soft, pred.in_domain if pred else None, failed))
         _ = rules

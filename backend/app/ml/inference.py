@@ -20,6 +20,7 @@ from app.ml.ensemble import predict_ensemble
 from app.ml.errors import NoProductionModel  # noqa: F401  (re-exported for callers)
 from app.ml.fit import load_artifact
 from app.ml.registry import ModelCard, Registry
+from app.ml.size_domain import check_size, label_for_confidence
 from app.ml.tasks import TASKS, Kind
 
 MIN_TRAIN_LABELS = 50  # do not report a task the model barely saw
@@ -44,6 +45,7 @@ class MoleculePrediction:
     tasks: dict[str, TaskPrediction] = field(default_factory=dict)
     qed_check: dict[str, float] | None = None
     warnings: list[str] = field(default_factory=list)
+    size: str = "typical"  # typical | large | beyond (app.ml.size_domain)
 
 
 @dataclass(slots=True)
@@ -102,18 +104,23 @@ class InferenceEngine:
             desc, fp, fok = features.featurise([std[i].smiles for i in ok_idx])
             x = features.combine(loaded.scaler.transform(desc), fp)
             ep = predict_ensemble(loaded.members, loaded.t_scalers, x, fp, loaded.train_fp)
+            weight_column = features.descriptor_names().index("MolWt")
             for k, i in enumerate(ok_idx):
                 mp = MoleculePrediction(
                     smiles[i], std[i].inchikey, bool(ep.in_domain[k]), float(ep.max_similarity[k]), loaded.version
                 )
                 if not mp.in_domain:
                     mp.warnings.append("far from the training data: treat predictions with caution")
+                size = check_size(float(desc[k, weight_column]), float(loaded.scaler.median[weight_column]), float(loaded.scaler.hi[weight_column]))
+                mp.size = size.level
+                if size.message:
+                    mp.warnings.append(size.message)
+                    mp.in_domain = mp.in_domain and size.level != "beyond"
                 for j in loaded.reported:
                     t = TASKS[j]
-                    mp.tasks[t.key] = TaskPrediction(
-                        t.key, float(ep.mean[k, j]), float(ep.confidence[k, j]),
-                        ep.confidence_label(k, j), t.kind.value,
-                    )  # fmt: skip
+                    confidence = min(float(ep.confidence[k, j]), size.confidence_cap)
+                    word = ep.confidence_label(k, j) if size.level == "typical" else label_for_confidence(confidence)
+                    mp.tasks[t.key] = TaskPrediction(t.key, float(ep.mean[k, j]), confidence, word if mp.in_domain else "low", t.kind.value)
                 if "qed" in mp.tasks:
                     mol = Chem.MolFromSmiles(std[i].smiles)
                     exact = float(QED.qed(mol))

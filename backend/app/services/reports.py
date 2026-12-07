@@ -30,23 +30,16 @@ def _model_version_label(version: str | None) -> str:
 
 def render_pdf(content: dict[str, Any]) -> bytes:
     """A readable PDF of the structured content. Every finding line cites its step and model version."""
-    from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm, title=content.get("title", "Report"))
     st = getSampleStyleSheet()
     esc = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")  # noqa: E731
     story: list = [Paragraph(esc(content.get("title", "Report")), st["Title"]), Paragraph(esc(content.get("narrative", "")), st["BodyText"]), Spacer(1, 6 * mm)]
-    if content.get("plan_as_run"):
-        story.append(Paragraph("Plan as run", st["Heading2"]))
-        rows = [["#", "Step", "Status", "Est ¢", "Actual ¢"]] + [[p["step"], esc(p["summary"] or p["tool"])[:70], p["status"], p["est_cents"], p["actual_cents"]] for p in content["plan_as_run"]]
-        t = Table(rows, colWidths=[10 * mm, 90 * mm, 28 * mm, 18 * mm, 20 * mm], repeatRows=1)
-        t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8f0fe")), ("GRID", (0, 0), (-1, -1), 0.25, colors.grey), ("FONTSIZE", (0, 0), (-1, -1), 8)]))
-        story += [t, Spacer(1, 5 * mm)]
     if content.get("findings"):
         story.append(Paragraph("Findings", st["Heading2"]))
         for f in content["findings"]:
@@ -69,7 +62,7 @@ class ReportService:
         rows = [{"step": i + 1, "tool": str(f.get("tool") or "finding")[:40], "summary": str(f.get("summary") or "")[:300],
                  "facts": {str(k)[:40]: str(v)[:120] for k, v in list((f.get("facts") or {}).items())[:12]}, "model_version": str(f.get("source") or "see the chat")[:60]}
                 for i, f in enumerate(findings[:60])]  # fmt: skip
-        content = {"title": title.strip()[:200] or "Research report", "narrative": summary.strip()[:6000], "plan_as_run": [], "findings": rows, "disclaimer": DISCLAIMER}
+        content = {"title": title.strip()[:200] or "Research report", "narrative": summary.strip()[:6000], "findings": rows, "disclaimer": DISCLAIMER}
         rep = Report(project_id=project_id, created_by=user_id, title=content["title"], content=content)
         self.db.add(rep)
         await self.db.flush()

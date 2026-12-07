@@ -129,6 +129,7 @@ class ExperimentSweep(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "experiment_sweeps"
 
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str | None] = mapped_column(String(120))
     varying_param: Mapped[str] = mapped_column(String(40), nullable=False)
     seeds_per_point: Mapped[int] = mapped_column(Integer, nullable=False)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
@@ -151,6 +152,7 @@ class TrainingRun(IdMixin, CreatedAtMixin, Base):
     target_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("targets.id", ondelete="SET NULL"), index=True)
     dataset_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("datasets.id", ondelete="SET NULL"))
     property_key: Mapped[str] = mapped_column(ForeignKey("properties.key", ondelete="RESTRICT"), nullable=False)
+    name: Mapped[str | None] = mapped_column(String(120))
     feature_map: Mapped[str] = mapped_column(String(40), nullable=False)
     qubits: Mapped[int] = mapped_column(Integer, nullable=False)
     layers: Mapped[int] = mapped_column(Integer, nullable=False)

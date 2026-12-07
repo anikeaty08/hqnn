@@ -30,7 +30,9 @@ class Project(IdMixin, CreatedAtMixin, Base):
 
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
-    ai_instructions: Mapped[str | None] = mapped_column(Text)  # what Ask AI and Discovery follow in this project's chats and runs
+    ai_instructions: Mapped[str | None] = mapped_column(Text)  # what Ask AI and the agent follow in this project's chats and runs
+    goal: Mapped[str | None] = mapped_column(Text)  # what the team is trying to find, in their own words
+    default_model: Mapped[str | None] = mapped_column(String(100))  # model id from app.ml.catalog; None = the platform default
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
@@ -55,7 +57,6 @@ class Molecule(IdMixin, CreatedAtMixin, Base):
     canonical_smiles: Mapped[str] = mapped_column(Text, nullable=False)
     inchi: Mapped[str | None] = mapped_column(Text)
     formula: Mapped[str | None] = mapped_column(String(200))
-    name: Mapped[str | None] = mapped_column(String(500))
 
 
 class ProjectMolecule(IdMixin, Base):
@@ -63,6 +64,7 @@ class ProjectMolecule(IdMixin, Base):
     __table_args__ = (
         UniqueConstraint("project_id", "molecule_id", name="uq_project_molecule"),
         CheckConstraint("stage IN ('new','screened','shortlisted','docked','lead')", name="valid_stage"),
+        CheckConstraint("decision IS NULL OR decision IN ('keep','drop')", name="valid_decision"),
     )
 
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -71,6 +73,11 @@ class ProjectMolecule(IdMixin, Base):
     label: Mapped[str | None] = mapped_column(String(200))
     notes: Mapped[str | None] = mapped_column(Text)
     stage: Mapped[str] = mapped_column(String(24), default="new", nullable=False)
+    # the team's call on this molecule, with the reason, so "why did we drop it?" has an answer later
+    decision: Mapped[str | None] = mapped_column(String(8))
+    decision_reason: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 

@@ -116,7 +116,7 @@ resource "aws_s3_bucket_cors_configuration" "data" {
   bucket = aws_s3_bucket.data.id
   cors_rule { # direct browser uploads through presigned POST
     allowed_methods = ["POST", "GET"]
-    allowed_origins = ["https://${var.domain}"]
+    allowed_origins = ["https://${var.web_domain != "" ? var.web_domain : var.domain}"] # the browser uploads from the website, not the API host
     allowed_headers = ["*"]
     max_age_seconds = 3000
   }

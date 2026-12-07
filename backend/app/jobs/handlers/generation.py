@@ -9,25 +9,27 @@ from pathlib import Path
 
 from sqlalchemy import select
 
+from app.generation.dedupe import best_per_molecule
 from app.chem import constraints as cons
 from app.chem import descriptors, similarity
 from app.core.db import session_scope
 from app.generation.loop import LoopSettings, run_loop
 from app.generation.generator import ScaffoldGA
+from app.ml import catalog
 from app.jobs.runner import JobCancelled, JobContext, handles
-from app.models.core import Molecule, MoleculeLineage
+from app.models.core import Molecule, MoleculeLineage, Project
 from app.models.jobs import GenerationCandidate, GenerationRun
 from app.services.constraints import ConstraintService
 from app.services.molecules import MoleculeService
 from rdkit import Chem
 
 
-def make_scorer(engine=None):
+def make_scorer(engine=None, registry_name: str = "hqnn"):
     """RDKit-computed values + the production model's predictions (with confidence and domain)."""
     from app.ml.errors import NoProductionModel
     from app.services.predictions import get_engine
 
-    eng = engine or get_engine("hqnn")
+    eng = engine or get_engine(registry_name)
 
     def score(smiles: list[str]) -> list[dict]:
         try:
@@ -64,6 +66,7 @@ async def run(ctx: JobContext) -> dict:
             seed_smiles = [(await db.execute(select(Molecule.canonical_smiles).where(Molecule.id == gr.seed_molecule_id))).scalar_one()]
         run_id, settings = gr.id, dict(gr.settings or {})
         mode = gr.start_mode
+        spec = catalog.require_model((await db.execute(select(Project.default_model).where(Project.id == gr.project_id))).scalar_one_or_none())
         known = set((await db.execute(select(Molecule.inchikey))).scalars())
 
     def on_round(rec: dict) -> None:
@@ -74,26 +77,29 @@ async def run(ctx: JobContext) -> dict:
         return asyncio.run_coroutine_threadsafe(ctx.cancelled(), loop).result(timeout=30)
 
     result = await asyncio.to_thread(
-        run_loop, rules, make_scorer(), LoopSettings(settings.get("count", 100), settings.get("rounds", 5), settings.get("keep", 20), settings.get("seed", 0)),
+        run_loop, rules, make_scorer(registry_name=spec.quantum), LoopSettings(settings.get("count", 100), settings.get("rounds", 5), settings.get("keep", 20), settings.get("seed", 0)),
         seed_smiles, library_smiles(), ScaffoldGA(settings["scaffold_smiles"]) if mode == "scaffold" else None, known, on_round, cancel,
     )  # fmt: skip
-    from app.generation.loop import Candidate  # noqa: F401
-
     seed_mol_id = None
     async with session_scope() as db:
         mols = MoleculeService(db)
         id_by_smiles: dict[str, uuid.UUID] = {}
         n_passed = 0
+        pairs = []
         for c in result.candidates:
             m = await mols.get_or_create(c.smiles)
             id_by_smiles[c.smiles] = m.id
+            pairs.append((c, m.id))
+        unique = best_per_molecule(pairs)
+        for c, molecule_id in unique:
             already = c.inchikey in known
             novelty = _novelty(c.smiles, seed_smiles)
-            db.add(GenerationCandidate(run_id=run_id, molecule_id=m.id, round_number=c.round_number, score=c.adjusted_score, passed_hard=c.passed_hard, novelty=novelty,
+            db.add(GenerationCandidate(run_id=run_id, molecule_id=molecule_id, round_number=c.round_number, score=c.adjusted_score, passed_hard=c.passed_hard, novelty=novelty,
                                        already_known=already, confidence=c.confidence, in_domain=c.in_domain))  # fmt: skip
             if c.passed_hard:
                 n_passed += 1
-                await mols.add_to_project(ctx.project_id, m.id, ctx.owner_id) if ctx.project_id else None
+                if ctx.project_id:
+                    await mols.add_to_project(ctx.project_id, molecule_id, ctx.owner_id)
         if seed_smiles:
             seed_mol_id = (await mols.get_or_create(seed_smiles[0])).id
         # lineage: generic edges so "what changed from my seed?" works across runs and workflows
@@ -104,7 +110,7 @@ async def run(ctx: JobContext) -> dict:
                 db.add(MoleculeLineage(parent_molecule_id=pid, child_molecule_id=cid, produced_by_kind="generation", produced_by_id=run_id, round_number=rnd))
     if await ctx.cancelled():
         raise JobCancelled
-    return {"n_candidates": len(result.candidates), "n_passed": n_passed, "funnel": result.funnel, "stopped_because": result.stopped_because,
+    return {"n_candidates": len(unique), "n_passed": n_passed, "funnel": result.funnel, "stopped_because": result.stopped_because,
             "result_url": f"/generation/{run_id}"}  # fmt: skip
 
 

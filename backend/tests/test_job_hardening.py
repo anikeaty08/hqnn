@@ -12,7 +12,6 @@ from app.clients.queue import get_queue
 from app.core.db import session_scope
 from app.core.errors import Conflict, QuotaExceeded
 from app.jobs import runner as R
-from app.models.ai import AgentRun, AgentStep
 from app.models.base import utcnow
 from app.models.jobs import Job, Upload
 from app.services.jobs import JobService
@@ -45,35 +44,6 @@ async def test_reaper_fails_poison_jobs_instead_of_resending(users):
     async with session_scope() as db:
         assert await JobService(db).requeue_unsent() == 0
     assert (await status(jid)).status == "failed" and get_queue().depth("cpu") == 0
-
-
-async def _parked_run(client, users, child_status):
-    pid = await mkproject(client)
-    parent, child = await make_job(users["alice"], "agent_run", key="p"), await make_job(users["alice"], key="c")
-    async with session_scope() as db:
-        run = AgentRun(user_id=users["alice"], project_id=uuid.UUID(pid), job_id=parent, goal="g", playbook="p", budget_cents=100)
-        db.add(run)
-        await db.flush()
-        db.add(AgentStep(agent_run_id=run.id, step_no=1, tool="t", status="waiting_job", child_job_id=child))
-        await db.execute(update(Job).where(Job.id == child).values(status=child_status, finished_at=utcnow()))
-    return parent, child
-
-
-async def test_child_finishing_before_parent_parks_still_wakes_the_run(client, users, handlers):
-    parent, child = await _parked_run(client, users, "succeeded")  # child already done: requeue_parked will have matched no row
-
-    async def park(ctx):
-        raise R.JobParked
-
-    handlers["agent_run"] = park
-    await send(parent, "agent_run")
-    _, outcome = await run_one()
-    await asyncio.sleep(0.05)
-    assert outcome == "parked"
-    assert (await status(parent)).status == "queued" and get_queue().depth("cpu") == 1
-    async with session_scope() as db:
-        step = (await db.execute(select(AgentStep).where(AgentStep.child_job_id == child))).scalar_one()
-        assert step.status == "done"
 
 
 async def test_requeue_parked_uses_the_jobs_queue_and_resets_dispatch(users):

@@ -56,7 +56,7 @@ class ShareService:
             raise NotFound("link not found")
         if link.molecule_id:
             m = (await self.db.execute(select(Molecule).where(Molecule.id == link.molecule_id))).scalar_one()
-            return {"kind": "molecule", "smiles": m.canonical_smiles, "inchikey": m.inchikey, "name": m.name}
+            return {"kind": "molecule", "smiles": m.canonical_smiles, "inchikey": m.inchikey}
         if link.report_id:
             r = (await self.db.execute(select(Report).where(Report.id == link.report_id, Report.deleted_at.is_(None)))).scalar_one_or_none()
             if r is None:

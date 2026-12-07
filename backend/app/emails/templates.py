@@ -21,7 +21,7 @@ class Email:
 
 TITLES = {
     "batch_screen": "Screening finished", "generation": "Generation finished", "docking": "Docking finished", "training": "Training finished",
-    "render": "Your render is ready", "retrosynthesis": "Synthesis routes are ready", "report": "Your report is ready", "agent_run": "Your research campaign finished",
+    "render": "Your render is ready", "retrosynthesis": "Synthesis routes are ready", "report": "Your report is ready",
 }  # fmt: skip
 
 

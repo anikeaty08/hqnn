@@ -70,7 +70,7 @@ async def query_results(ctx: AppContext, property: str, project_id: str | None =
             .subquery()
         )
         q = (
-            select(Molecule.id, Molecule.canonical_smiles, Molecule.name, ProjectMolecule.stage, PredictionValue.value, PredictionValue.confidence, PredictionValue.source)
+            select(Molecule.id, Molecule.canonical_smiles, ProjectMolecule.label, ProjectMolecule.stage, PredictionValue.value, PredictionValue.confidence, PredictionValue.source)
             .join(ProjectMolecule, ProjectMolecule.molecule_id == Molecule.id)
             .join(latest, latest.c.molecule_id == Molecule.id)
             .join(PredictionRun, (PredictionRun.molecule_id == Molecule.id) & (PredictionRun.created_at == latest.c.at))

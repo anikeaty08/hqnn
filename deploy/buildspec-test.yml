@@ -1,0 +1,21 @@
+version: 0.2
+# Tests only: nothing is built into an image, pushed or deployed. Runs the backend suite with RDKit and a
+# real Postgres + pgvector, the same way CI does. Start it with qa/_tests.ps1.
+env:
+  variables:
+    DATABASE_URL: "postgresql+asyncpg://hqnn:hqnn@localhost:5432/hqnn"
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+    commands:
+      - docker run -d --name pg -e POSTGRES_USER=hqnn -e POSTGRES_PASSWORD=hqnn -e POSTGRES_DB=hqnn -p 5432:5432 pgvector/pgvector:pg16
+      - cd backend
+      - pip install -q --index-url https://download.pytorch.org/whl/cpu torch
+      - pip install -q -e ".[chem,ml,ai,dev]" pytest-timeout
+  build:
+    commands:
+      - for i in $(seq 1 30); do docker exec pg pg_isready -U hqnn && break; sleep 2; done
+      - echo "=== MIGRATIONS (fresh database)"; alembic upgrade head && alembic downgrade base && alembic upgrade head
+      - if [ -d ../previous ]; then bash ../qa/_upgrade_check.sh; fi
+      - echo "=== TESTS"; python -m pytest -q --timeout=180 -p no:cacheprovider 2>&1 | tail -150

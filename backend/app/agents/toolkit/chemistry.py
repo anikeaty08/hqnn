@@ -93,7 +93,7 @@ async def _project_molecules(ctx: AppContext, project_id: str | None) -> list[tu
     async with session_scope() as db:
         await require_project(db, ctx.user_id, pid, "viewer")
         rows = (await db.execute(
-            select(Molecule.canonical_smiles, Molecule.name, ProjectMolecule.stage)
+            select(Molecule.canonical_smiles, ProjectMolecule.label, ProjectMolecule.stage)
             .join(ProjectMolecule, ProjectMolecule.molecule_id == Molecule.id)
             .where(ProjectMolecule.project_id == pid, ProjectMolecule.deleted_at.is_(None)).limit(20_000)
         )).all()  # fmt: skip

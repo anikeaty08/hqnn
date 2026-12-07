@@ -13,7 +13,7 @@ from sqlalchemy.orm import aliased
 from app.config import get_settings
 from app.core.deps import ROLE_RANK, get_role, require_project
 from app.core.errors import Conflict, Forbidden, Invalid, NotFound
-from app.models.ai import AgentRun, ChatMessage, ChatSession
+from app.models.ai import ChatMessage, ChatSession
 from app.models.base import as_utc, utcnow
 from app.models.support import ApiKey
 from app.models.core import Comment, Project, ProjectMember, ProjectMolecule, Target, TargetStructure, User
@@ -21,7 +21,7 @@ from app.models.support import AuditLog, Report
 from app.services import audit
 
 TRASHABLE = {"project": Project, "project_molecule": ProjectMolecule, "chat_session": ChatSession, "chat_message": ChatMessage, "report": Report}
-COMMENTABLE = ("molecule", "prediction_run", "docking_run", "agent_run", "generation_run", "training_run", "job", "target")
+COMMENTABLE = ("molecule", "prediction_run", "docking_run", "generation_run", "training_run", "job", "target")
 
 
 class ProjectService:
@@ -64,15 +64,22 @@ class ProjectService:
         role = await require_project(self.db, user_id, project_id, "viewer")
         return (await self.db.execute(select(Project).where(Project.id == project_id))).scalar_one(), role
 
-    async def update(self, user_id: uuid.UUID, project_id: uuid.UUID, name: str | None, description: str | None) -> Project:
+    async def update(self, user_id: uuid.UUID, project_id: uuid.UUID, name: str | None, description: str | None,
+                     goal: str | None = None, default_model: str | None = None) -> Project:
         await require_project(self.db, user_id, project_id, "editor")
         p = (await self.db.execute(select(Project).where(Project.id == project_id))).scalar_one()
-        before = {"name": p.name, "description": p.description}  # edits never overwrite: the audit row keeps the old text
+        before = {"name": p.name, "description": p.description, "goal": p.goal}  # edits never overwrite: the audit row keeps the old text
         if name is not None:
             p.name = name.strip() or p.name
         if description is not None:
             p.description = description
-        await audit.record(self.db, user_id, "project", p.id, "update", before=before, after={"name": p.name, "description": p.description})
+        if goal is not None:
+            p.goal = goal.strip() or None
+        if default_model is not None:
+            from app.ml.catalog import require_model
+
+            p.default_model = require_model(default_model).id if default_model.strip() else None
+        await audit.record(self.db, user_id, "project", p.id, "update", before=before, after={"name": p.name, "description": p.description, "goal": p.goal})
         return p
 
     async def members(self, user_id: uuid.UUID, project_id: uuid.UUID) -> list[tuple[ProjectMember, User]]:
@@ -375,4 +382,3 @@ class ProjectService:
         }
 
 
-_ = AgentRun

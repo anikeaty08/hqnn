@@ -34,13 +34,6 @@ class Dataset(IdMixin, CreatedAtMixin, Base):
     row_count: Mapped[int | None]
 
 
-class DatasetProperty(Base):
-    __tablename__ = "dataset_properties"
-
-    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), primary_key=True)
-    property_key: Mapped[str] = mapped_column(ForeignKey("properties.key", ondelete="RESTRICT"), primary_key=True)
-
-
 class DatasetLabel(IdMixin, Base):
     __tablename__ = "dataset_labels"
     __table_args__ = (UniqueConstraint("dataset_id", "molecule_id", "property_key", name="uq_dataset_molecule_property"),)
@@ -68,31 +61,6 @@ class MLModel(IdMixin, CreatedAtMixin, Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-class ModelProperty(Base):
-    __tablename__ = "model_properties"
-
-    model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ml_models.id", ondelete="CASCADE"), primary_key=True)
-    property_key: Mapped[str] = mapped_column(ForeignKey("properties.key", ondelete="RESTRICT"), primary_key=True)
-
-
-class ModelDataset(Base):
-    __tablename__ = "model_datasets"
-
-    model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ml_models.id", ondelete="CASCADE"), primary_key=True)
-    dataset_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"), primary_key=True)
-    split: Mapped[str] = mapped_column(String(20), primary_key=True)
-
-
-class ModelMetric(IdMixin, Base):
-    __tablename__ = "model_metrics"
-    __table_args__ = (UniqueConstraint("model_id", "metric", "split", name="uq_model_metric_split"),)
-
-    model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ml_models.id", ondelete="CASCADE"), nullable=False, index=True)
-    metric: Mapped[str] = mapped_column(String(100), nullable=False)
-    split: Mapped[str] = mapped_column(String(20), nullable=False)
-    value: Mapped[float] = mapped_column(Float, nullable=False)
-
-
 class PredictionRun(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "prediction_runs"
 
@@ -115,4 +83,3 @@ class PredictionValue(IdMixin, Base):
     value: Mapped[float | None] = mapped_column(Float)
     confidence: Mapped[float | None] = mapped_column(Float)
     source: Mapped[str] = mapped_column(String(30), nullable=False)
-
