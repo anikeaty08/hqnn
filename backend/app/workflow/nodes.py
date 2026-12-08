@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.workflow.steps import DOCK_SIZE, canon, KEEP_SIZE, MIN_LEAD_MW, ROUTE_SIZE, SHORTLIST_SIZE
+from app.workflow.steps import DOCK_SIZE, KEEP_SIZE, MIN_LEAD_MW, ROUTE_SIZE, SHORTLIST_SIZE, canon, has_acid, wants_brain
 
 
 class Skip(Exception):
@@ -60,6 +60,8 @@ async def shortlist(ops, s: dict, save) -> None:
         raise Skip("no molecule passed the check")
     lead_like = [r for r in rows if (r.get("values") or {}).get("mol_weight", 999) >= MIN_LEAD_MW]  # fragments score well but are not leads
     pool = lead_like if len(lead_like) >= SHORTLIST_SIZE else rows
+    if wants_brain(s["params"]):  # a charged acid scores well on the rules but does not reach the brain: leave them out when there are others
+        pool = [r for r in pool if not has_acid(r["smiles"])] or pool
     best = sorted(pool, key=lambda r: (-(r["score"] if r["score"] is not None else -1), -((r.get("values") or {}).get("qed_exact") or 0)))[:SHORTLIST_SIZE]
     await ops.mark([r["smiles"] for r in best], "shortlisted")
     s["data"]["shortlist"] = best

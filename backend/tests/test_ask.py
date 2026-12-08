@@ -655,3 +655,30 @@ async def test_a_job_the_agent_started_sends_its_chat_back_to_work_once(users, m
     await __import__("asyncio").sleep(0)
     assert await continuation.resume_finished() == 0  # claimed: never resumed twice
     assert len(sent) == 1 and sent[0][1] == "auto" and "Automatic update" in sent[0][2] and "generation" in sent[0][2]
+
+
+@pytest.mark.parametrize("text", ["okay", "okayyy", "why?", "and why?", "do it", "dock it please", "thanks a lot"])
+def test_short_replies_are_follow_ups(text):
+    assert g.is_followup(text)
+
+
+@pytest.mark.parametrize("text", ["who is virat", "tell me about him", "okay tell me about virat kohli", "how is kohli batting", "which one is best?"])
+def test_a_new_question_is_not_a_follow_up(text):
+    assert not g.is_followup(text)
+
+
+async def test_an_off_topic_question_is_refused_even_deep_in_a_conversation(users):
+    seen = []
+
+    async def judge(text):
+        seen.append(text)
+        return False
+
+    runner = FakeRunner([("final", answer("First."))], [("final", answer("never"))], [("final", answer("Fine."))])
+    svc = AskService(runner, on_topic=judge)
+    _, f1 = await ask(svc, users["alice"], "explain the model prediction")
+    sid = uuid.UUID(f1[-1]["session_id"])
+    _, f2 = await ask(svc, users["alice"], "who is virat", session_id=sid)
+    assert f2[-1]["refused"] and seen == ["who is virat"] and runner.calls == 1
+    _, f3 = await ask(svc, users["alice"], "okay", session_id=sid)  # a short reply is fine in a conversation, with no model check
+    assert not f3[-1].get("refused") and seen == ["who is virat"]

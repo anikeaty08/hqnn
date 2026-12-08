@@ -130,3 +130,25 @@ async def test_the_shortlist_skips_fragments_when_there_are_enough_lead_sized_mo
     rid, s = await _run(users, client, ops)
     weights = {r["smiles"]: r["values"]["mol_weight"] for r in s["data"]["screened"]}
     assert all(weights[r["smiles"]] >= 250 for r in s["data"]["shortlist"])
+
+
+async def test_a_brain_goal_leaves_carboxylic_acids_off_the_shortlist():
+    from app.workflow import nodes
+
+    rows = [{"smiles": "O=C(O)c1ccccc1F", "passed": True, "score": 1.0, "values": {"mol_weight": 300, "qed_exact": 0.9}} for _ in range(1)]
+    rows += [{"smiles": f"c1ccccc1N{'C' * n}", "passed": True, "score": 0.9, "values": {"mol_weight": 300, "qed_exact": 0.5}} for n in range(1, 10)]
+    marked = []
+
+    class Ops:
+        async def mark(self, smiles, stage):
+            marked.extend(smiles)
+
+    state = new_state({"goal": "brain-penetrant inhibitors for Alzheimer's", "constraints": "CNS-active"})
+    state["data"]["screened"] = rows
+    await nodes.shortlist(Ops(), state, lambda: None)
+    assert "O=C(O)c1ccccc1F" not in marked and len(marked) == 8
+    state2 = new_state({"goal": "a general oral drug", "constraints": "Oral drug"})  # no brain goal: the acid is the best score and stays
+    state2["data"]["screened"] = rows
+    marked.clear()
+    await nodes.shortlist(Ops(), state2, lambda: None)
+    assert "O=C(O)c1ccccc1F" in marked

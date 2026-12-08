@@ -30,6 +30,12 @@ _DOMAIN = re.compile(
 # A bare SMILES string (letters plus branches, bonds, brackets or ring digits, no spaces) is chemistry by construction.
 _SMILES = re.compile(r"(?<!\S)(?=\S*[A-Za-z])(?=\S*(?:[()=#\[\]]|[A-Za-z]\d))[A-Za-z0-9@+\-\\/%.()=#\[\]]{5,}(?!\S)")
 _SMALLTALK = re.compile(r"^\s*(hi|hello|hey|thanks|thank you|ok|okay|cool|great)\b[\s!.?]*$", re.I)
+_FOLLOWUP = re.compile(r"^\s*((ok(ay+)?|yes|yep|yeah|no|nope|continue|go on|go ahead|do it|dock it|proceed|more|next|sure|please|thanks?)\b[^\n]{0,40}|(and )?(why|how so|then|what next|what else)[?!. ]*)$", re.I)
+
+
+def is_followup(text: str) -> bool:
+    """A short reply that only makes sense inside a conversation ("okay", "why?", "do it", "and the second one?")."""
+    return len(text.split()) <= 3 and bool(_FOLLOWUP.match(text))
 
 
 @dataclass(frozen=True, slots=True)

@@ -132,13 +132,14 @@ class AskService:
             return await self._queue_for_tokens(user_id, sid, text, parent_id, edit_of, out)  # an agent waits for its allowance instead of failing
         await progress.begin(sid, text)
         async with session_scope() as db:
-            # A follow-up inside a conversation that already got an answer is on-topic by context.
             has_history = (await db.execute(select(func.count()).select_from(ChatMessage).where(ChatMessage.session_id == sid, ChatMessage.role == "assistant", ChatMessage.deleted_at.is_(None)))).scalar_one() > 0
             loaded = await load_subject(db, user_id, subject)  # permission-checked; not visible → NotFound
             project = await build_project_context(db, user_id, project_id, text)  # membership re-checked every turn
             remembering = await MemoryService(db).enabled(user_id)
             facts = await self._recall(db, user_id, text, project_id) if remembering else []
-        verdict = guardrails.classify_request(text, has_subject=loaded is not None or has_history or project is not None)
+        # A subject on screen makes any question on-topic. A conversation or a project only makes a short reply ("okay", "why?") on-topic:
+        # a new question with no drug-discovery words ("who is virat") goes to the model's yes/no check, however long the chat is.
+        verdict = guardrails.classify_request(text, has_subject=loaded is not None or ((has_history or project is not None) and guardrails.is_followup(text)))
         if verdict.off_topic and len(text) <= 8000 and await self.on_topic(text):  # the keyword pre-check was unsure; the model decides
             verdict = guardrails.InputVerdict(True)
         parent = await self._parent_for(sid, parent_id, edit_of)

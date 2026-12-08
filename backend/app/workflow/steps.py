@@ -31,5 +31,22 @@ def canon(smiles: str) -> str:
         return smiles
 
 
+def has_acid(smiles: str) -> bool:
+    """A carboxylic acid: charged in the body, so it rarely crosses the blood-brain barrier."""
+    try:
+        from rdkit import Chem
+
+        m = Chem.MolFromSmiles(smiles)
+        return bool(m is not None and m.HasSubstructMatch(Chem.MolFromSmarts("[CX3](=O)[OX2H1,OX1-]")))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def wants_brain(params: dict) -> bool:
+    """A goal that needs the molecule to reach the brain (CNS constraints, or the goal says brain, CNS, Alzheimer's...)."""
+    text = f"{params.get('constraints') or ''} {params.get('goal') or ''}".lower()
+    return any(w in text for w in ("cns", "brain", "blood-brain", "bbb", "alzheimer", "neuro", "parkinson"))
+
+
 def new_state(params: dict) -> dict:
     return {"params": params, "steps": {i: {"status": "pending", "note": None} for i in IDS}, "data": {}}
