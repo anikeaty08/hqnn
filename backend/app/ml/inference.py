@@ -33,6 +33,7 @@ class TaskPrediction:
     confidence: float
     confidence_label: str
     kind: str
+    test_score: float | None = None  # held-out score of this endpoint, when the model records one
 
 
 @dataclass(slots=True)
@@ -68,7 +69,12 @@ class InferenceEngine:
         self._lock = threading.Lock()
         self._loaded: _Loaded | None = None
 
-    def _load(self, version: str) -> _Loaded:
+    def _load(self, version: str):
+        model_dir = self.registry.root / self.name / version
+        if (model_dir / "model.pt").exists():  # a QDrugNet v2 model
+            from app.ml.qdrug.engine import V2Model
+
+            return V2Model(version, model_dir)
         members, t_scalers, scaler, train_fp, card = load_artifact(self.registry, self.name, version)
         reported = [j for j, t in enumerate(TASKS) if card.task_label_counts.get(t.key, 0) >= MIN_TRAIN_LABELS]
         return _Loaded(version, members, t_scalers, scaler, train_fp, card, reported)
@@ -93,6 +99,8 @@ class InferenceEngine:
         self.reload_if_changed()
         loaded = self._loaded
         assert loaded is not None
+        if not isinstance(loaded, _Loaded):
+            return self._predict_v2(loaded, smiles)
         cfg = curation.CurationConfig(canonical_tautomer=True)
         results: list[MoleculePrediction | None] = [None] * len(smiles)
         std = [curation.standardise(s, cfg) for s in smiles]
@@ -130,6 +138,26 @@ class InferenceEngine:
         return [r for r in results if r is not None]
 
 
+
+    @staticmethod
+    def _predict_v2(model, smiles: list[str]) -> list[MoleculePrediction]:
+        results = []
+        for raw, out in zip(smiles, model.predict(smiles)):
+            if out.get("error"):
+                results.append(MoleculePrediction(raw, "", False, 0.0, model.version, warnings=[f"rejected: {out['error']}"]))
+                continue
+            mp = MoleculePrediction(raw, out["inchikey"], out["in_domain"], out["max_similarity"], model.version)
+            if not mp.in_domain:
+                mp.warnings.append("far from the training data: treat predictions with caution")
+            for key, e in out["endpoints"].items():
+                confidence, label = model.confidence(key, e["kind"], e["spread"], mp.in_domain)
+                mp.tasks[key] = TaskPrediction(key, e["value"], confidence, label, e["kind"], e["test_score"])
+            if "qed" in mp.tasks:
+                exact, guess = out["qed_exact"], mp.tasks["qed"].value
+                mp.qed_check = {"predicted": guess, "exact": exact, "abs_error": abs(guess - exact)}
+            results.append(mp)
+        return results
+
     def attribute_atoms(self, smiles: str, task_key: str, radius: int = 2) -> dict:
         """Fingerprint-occlusion attribution: zero the Morgan bits whose environment touches an atom
         and see how the ensemble's prediction for `task_key` moves. A *model* attribution (what the
@@ -139,6 +167,8 @@ class InferenceEngine:
         self.reload_if_changed()
         loaded = self._loaded
         assert loaded is not None
+        if not isinstance(loaded, _Loaded):
+            return loaded.attribute_atoms(smiles, task_key)
         j = next((i for i, t in enumerate(TASKS) if t.key == task_key), None)
         if j is None or j not in loaded.reported:
             raise KeyError(f"{task_key!r} is not a task this model reports")

@@ -147,6 +147,9 @@ class Registry:
         current = self.production_version(name)
         prod_metrics = self.metrics(name, current) if current and current != version else {}
         decision = compare_models(self.metrics(name, version), prod_metrics)
+        if current and current != version and (self._dir(name, current) / "model.pt").exists():
+            # a v2 model records no per-task validation metrics, so nothing can be shown to beat it
+            decision = PromotionDecision(False, "production is a QDrugNet v2 model: promoting over it needs an override", 0, 0, 0, {})
         if not decision.promote and not override:
             return decision
         if current and current != version:
