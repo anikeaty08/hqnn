@@ -20,6 +20,7 @@ from app.core.errors import Conflict
 from app.ml.serving import catalog
 from app.ml.serving.catalog import production_version
 from app.ml.errors import NoProductionModel
+from app.ml.qdrug.catalogue import catalogue
 from app.ml.tasks import TASK_BY_KEY
 from app.models.core import Project, ProjectMember
 from app.models.ml import Dataset, DatasetLabel, MLModel, PredictionRun, PredictionValue, Property
@@ -199,6 +200,8 @@ class PredictionService:
             if k in TASK_BY_KEY:
                 t = TASK_BY_KEY[k]
                 self.db.add(Property(key=k, display_name=t.name, unit=t.unit, category=t.head.value, kind=t.kind.value))
+            elif (ext := catalogue().get(k)) is not None:  # an endpoint only the extended (v2) model learns
+                self.db.add(Property(key=k, display_name=ext.name, unit=ext.unit, category=ext.family, kind=ext.kind))
             else:
                 disp, unit, cat = descriptors.COMPUTED_PROPERTIES.get(k, (k, "", "computed"))
                 self.db.add(Property(key=k, display_name=disp, unit=unit, category=cat, kind="regression"))
