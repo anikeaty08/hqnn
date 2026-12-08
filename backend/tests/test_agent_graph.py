@@ -285,3 +285,42 @@ async def test_frees_at_is_when_enough_use_has_aged_out(users, monkeypatch):
             db.add(TokenUsage(user_id=users["alice"], model="m", tokens_in=n, tokens_out=0, created_at=now - timedelta(hours=hours)))
     at = await usage.frees_at(users["alice"])
     assert abs((at - (now + timedelta(hours=4))).total_seconds()) < 5  # the 600 used 20 h ago leaves in 4 h, which gets it under 1000
+
+
+def test_claude_prompts_get_cache_marks_and_other_models_do_not():
+    from app.agents.graph.model import cached_tokens, with_cache_marks
+
+    msgs = [{"role": "system", "content": "rules"}, {"role": "user", "content": "hi"}]
+    out, _ = with_cache_marks("claude-opus-5-5", msgs, [])
+    assert out[0]["content"][0]["cache_control"] == {"type": "ephemeral"} and out[-1]["content"][0]["cache_control"]
+    assert msgs[0]["content"] == "rules"  # the caller's messages are not changed
+    assert with_cache_marks("gpt-4.1", msgs, [])[0] == msgs
+
+    class U:  # OpenAI shape
+        prompt_tokens_details = type("D", (), {"cached_tokens": 900})()
+
+    class V:  # Claude via LiteLLM
+        cache_read_input_tokens = 700
+
+    assert cached_tokens(U()) == 900 and cached_tokens(V()) == 700 and cached_tokens(object()) == 0
+
+
+async def test_cached_prompt_tokens_count_a_tenth_against_the_allowance():
+    from app.agents.graph.loop import Run, run_graph
+
+    seen = []
+
+    async def model(messages, tools, choice, on_token):
+        return {"content": "done", "tool_calls": [], "usage": (1000, 50), "cached": 800}
+
+    async def rec(tin, tout):
+        seen.append((tin, tout))
+
+    async def noop(*a, **k):
+        return None
+
+    from app.agents.context import AppContext
+    ctx = AppContext.__new__(AppContext)
+    ctx.plan, ctx.agent_mode = [], "normal"
+    await run_graph(Run(ctx=ctx, tools={}, model=model, emit=noop, on_token=noop, system="s", record_usage=rec), [{"role": "user", "content": "hi"}])
+    assert seen == [(280, 50)]  # 200 uncached + 800 / 10

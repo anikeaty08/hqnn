@@ -104,8 +104,9 @@ def build_graph(run: Run):
         run.first_tool_choice = None
         reply = await run.model([{"role": "system", "content": run.system}, *state["messages"]], [t.spec() for t in run.tools.values()], choice, run.on_token)
         tin, tout = reply.get("usage", (0, 0))
-        if run.record_usage and (tin or tout):
-            await run.record_usage(tin, tout)
+        cached = min(int(reply.get("cached", 0) or 0), tin)
+        if run.record_usage and (tin or tout):  # tokens read from the provider's cache count a tenth, as they cost a tenth
+            await run.record_usage(tin - cached + cached // 10, tout)
         msg: dict[str, Any] = {"role": "assistant", "content": reply.get("content") or ""}
         calls = reply.get("tool_calls") or []
         if calls:
