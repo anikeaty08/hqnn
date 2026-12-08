@@ -152,9 +152,7 @@ def build_graph(run: Run):
         said = await run.pull_inbox() if run.pull_inbox else []
         if said:  # the user wrote while the last answer was being written: it is not finished until that is dealt with
             await run.emit("chat.steer", {"messages": said})
-            note = "[The user wrote this while you were answering. Deal with it now, then give your final answer.]
-" + "
-".join(f"- {t}" for t in said)
+            note = "[The user wrote this while you were answering. Deal with it now, then give your final answer.]\n" + "\n".join(f"- {t}" for t in said)
             return {"messages": [*state["messages"], {"role": "user", "content": note}], "status": "running"}
         open_items = _open_items(run.ctx.plan)
         if run.ctx.agent_mode == "auto" and open_items and state.get("nudges", 0) < run.max_nudges and not run.waiting_on_job:
