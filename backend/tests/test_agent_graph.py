@@ -1,6 +1,7 @@
 """The agent: the LangGraph loop, pausing for tokens, the queue, and messages sent while it works. A scripted model stands in
 for the provider, so the whole thing runs with no network."""
 
+import asyncio
 import json
 import uuid
 from datetime import timedelta
@@ -85,7 +86,7 @@ async def test_the_loop_runs_tools_until_the_model_answers():
 
 async def test_auto_mode_is_sent_back_to_work_while_its_task_list_is_open():
     model = scripted({"content": "I will start on the second step."}, {"content": "All steps are done."})
-    ctx, run = make(model, max_nudges=2)
+    ctx, run = make(model, max_nudges=1)  # one nudge: the scripted model never marks the plan done
     ctx.plan = [{"text": "step one", "status": "done"}, {"text": "step two", "status": "doing"}]
     st = await run_graph(run, [{"role": "user", "content": "go"}])
     assert st["nudges"] == 1 and st["final"] == "All steps are done." and not model.left
@@ -194,6 +195,7 @@ async def test_an_agent_that_runs_out_of_tokens_waits_in_the_queue_and_carries_o
         chat = (await db.execute(select(ChatSession))).scalar_one()
     assert "add the molecular weights" in row.text and "add (1+1)" in row.text and chat.working is None  # the task and the work done are kept
     assert await paused.resume_due() == 1
+    await asyncio.gather(*paused._RUNNING)
     assert resumed and resumed[0][2] == "auto" and "Carry on" in resumed[0][3]
     async with session_scope() as db:
         assert (await db.execute(select(AgentPause))).first() is None

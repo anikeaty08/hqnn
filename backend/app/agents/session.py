@@ -15,7 +15,6 @@ from sqlalchemy import select
 
 from app.core.db import session_scope
 from app.models.ai import ChatMessage
-from app.models.base import utcnow
 
 KEEP_ROLES = ("user", "assistant")
 

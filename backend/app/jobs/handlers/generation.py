@@ -116,6 +116,16 @@ async def run(ctx: JobContext) -> dict:
             "result_url": f"/generation/{run_id}"}  # fmt: skip
 
 
+async def project_subject(db, project_id) -> str:
+    """The project's target name if it has one (BACE-1), else its own name."""
+    from app.models.core import Project, Target
+
+    target = (await db.execute(select(Target.name).where(Target.project_id == project_id).order_by(Target.created_at).limit(1))).scalar_one_or_none()
+    if target:
+        return target.strip()[:60]
+    return ((await db.execute(select(Project.name).where(Project.id == project_id))).scalar_one_or_none() or "").strip()[:60]
+
+
 async def _naming(db, project_id, seed_molecule_id, mode: str) -> tuple[str, int]:
     """What generated molecules are called in the project: "<seed name> analog 7". Numbers carry on from earlier runs."""
     from sqlalchemy import func
@@ -124,12 +134,12 @@ async def _naming(db, project_id, seed_molecule_id, mode: str) -> tuple[str, int
 
     if project_id is None:
         return "Generated", 0
-    base = "Generated"
+    base = ""
     if seed_molecule_id:
         label = (await db.execute(select(ProjectMolecule.label).where(ProjectMolecule.project_id == project_id, ProjectMolecule.molecule_id == seed_molecule_id))).scalar_one_or_none()
-        base = (label or "Seed").strip()[:60]
-    elif mode == "scaffold":
-        base = "Scaffold"
+        base = (label or "").strip()[:60]
+    if not base:  # the seed has no name of its own: call them after what the project is about, never a bare "Seed"
+        base = await project_subject(db, project_id) or ("Scaffold" if mode == "scaffold" else "Generated")
     taken = (await db.execute(select(func.count()).select_from(ProjectMolecule).where(ProjectMolecule.project_id == project_id, ProjectMolecule.label.like(f"{base} analog %")))).scalar_one()
     return base, int(taken)
 
