@@ -140,6 +140,23 @@ async def test_what_the_user_wrote_meanwhile_is_read_at_the_next_step():
     assert "also dock twenty more" in seen[1] and "while you were working" in seen[1]
 
 
+async def test_a_message_that_arrives_while_the_last_answer_is_written_is_still_read():
+    pending = [["which has an acid?"]]
+
+    async def pull():
+        return pending.pop(0) if pending else []
+
+    seen = []
+
+    async def model(messages, tools, choice, on_token):
+        seen.append(messages[-1]["content"])
+        return {"content": "answer " + str(len(seen)), "tool_calls": [], "usage": (1, 1)}
+
+    _, run = make(model, pull_inbox=pull)
+    st = await run_graph(run, [{"role": "user", "content": "go"}])
+    assert len(seen) == 2 and "which has an acid?" in seen[1] and st["final"] == "answer 2"
+
+
 # ---------------- in the chat service ----------------
 async def send(svc, user, text, mode="auto", session_id=None):
     frames = []

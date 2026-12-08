@@ -18,7 +18,8 @@
 * `model` is one streamed call. `tools` runs every requested tool through the same gate and the same
   functions the website uses. `inbox` picks up anything the user typed while the agent was working.
 * `finish` is what makes it an agent: a reply that ends while the task list still has open items is not accepted
-  (in auto mode); the agent is told to carry on, up to a few times.
+  (in auto mode); the agent is told to carry on, up to a few times. A message the user sent while the last answer
+  was being written is picked up here too, so it is never lost.
 
 Everything outside the graph (the model, the tools, the budget, the inbox) is passed in as `Run`, so the loop is
 tested with a scripted model."""
@@ -148,6 +149,13 @@ def build_graph(run: Run):
         return {"messages": [*state["messages"], {"role": "user", "content": note}]}
 
     async def finish(state: State) -> State:
+        said = await run.pull_inbox() if run.pull_inbox else []
+        if said:  # the user wrote while the last answer was being written: it is not finished until that is dealt with
+            await run.emit("chat.steer", {"messages": said})
+            note = "[The user wrote this while you were answering. Deal with it now, then give your final answer.]
+" + "
+".join(f"- {t}" for t in said)
+            return {"messages": [*state["messages"], {"role": "user", "content": note}], "status": "running"}
         open_items = _open_items(run.ctx.plan)
         if run.ctx.agent_mode == "auto" and open_items and state.get("nudges", 0) < run.max_nudges and not run.waiting_on_job:
             nudge = ("[System] Your task list still has unfinished items: " + "; ".join(open_items[:6]) +
