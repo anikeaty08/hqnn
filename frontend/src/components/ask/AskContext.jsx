@@ -162,7 +162,7 @@ export function AskProvider({ children }) {
         });
       } else if (f.type === 'chat.done' && f.text !== undefined) {
         // the tab that asked: the answer arrives with its stored Thinking steps
-        patch(id, (c) => ({ ...c, busy: false, live: c.live ? { ...c.live, a: { ...c.live.a, content: f.text, steps: f.steps || c.live.a.steps, thought_ms: f.thought_ms, done: true } } : null }));
+        patch(id, (c) => ({ ...c, busy: false, steered: null, live: c.live ? { ...c.live, a: { ...c.live.a, content: f.text, steps: f.steps || c.live.a.steps, thought_ms: f.thought_ms, done: true } } : null }));
         api(`/chat/sessions/${id}/messages`).then((rows) => patch(id, (c) => ({ ...c, rows, live: null }))).catch(() => patch(id, (c) => ({ ...c, live: null })));
         sessions.reload();
       } else if (f.type === 'chat.done') {
@@ -196,7 +196,14 @@ export function AskProvider({ children }) {
   };
   const send = (body, { editOf = null, parent, approved = [], asMode } = {}) => {
     const t = body.trim();
-    if (!t || chat.busy || !sid || status !== 'open') return false;
+    if (!t || !sid || status !== 'open') return false;
+    if (chat.busy && !editOf && asMode === undefined && (mode === 'auto' || mode === 'normal')) {
+      // The agent is working: hand it the message. It reads it at its next step and changes course if asked.
+      patch(sid, (c) => ({ ...c, steered: [...(c.steered || []), t] }));
+      realtime.send({ type: 'chat.send', session_id: sid, text: t, parent_id: null, edit_of: null, project_id: null, agent_mode: mode, approved: [] });
+      return true;
+    }
+    if (chat.busy) return false;
     const tip = parent !== undefined ? parent : path.length ? path[path.length - 1].m.id : null;
     stick.current = true;
     patch(sid, (c) => ({ ...c, busy: true, error: null, approvals: [], question: null, memoryNote: null, live: { parent: tip, user: t, a: { content: '', steps: [], startedAt: Date.now() } } }));

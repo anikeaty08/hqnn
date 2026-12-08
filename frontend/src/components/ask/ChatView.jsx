@@ -158,6 +158,7 @@ function PlanApproval({ hasPlan }) {
 
 export function Composer({ fresh = false }) {
   const { chat, status, send, mode, setMode } = useAsk();
+  const agentic = mode === 'auto' || mode === 'normal';
   const params = useSearchParams();
   const [text, setText] = useState(() => (fresh ? params.get('q') || '' : '')); // a page can hand over a question to edit and send
   const submit = () => { if (send(text)) setText(''); };
@@ -165,6 +166,7 @@ export function Composer({ fresh = false }) {
     <>
       {fresh && <TypeChoice />}
       <ErrorNote error={chat.error} />
+      {chat.steered?.length > 0 && <p className="mb-2 font-mono text-[11px] text-taupe">Sent to the agent: {chat.steered.join(' · ')}</p>}
       {status !== 'open' && <p className="mb-2 font-mono text-[11px] text-taupe">{status === 'unauthorized' ? 'Your session expired. Sign in again.' : 'Connecting…'}</p>}
       <form className="relative" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(6, Math.max(1, text.split('\n').length))} maxLength={8000} aria-label="Message"
@@ -172,11 +174,11 @@ export function Composer({ fresh = false }) {
             if (e.key === 'Tab' && e.shiftKey && mode && !chat.busy) { e.preventDefault(); setMode(MODES[(MODES.findIndex((m) => m.id === mode) + 1) % MODES.length].id); }
             else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); }
           }}
-          placeholder={chat.busy ? 'Working… you can open another chat meanwhile' : mode ? 'Tell the agent what to do…' : 'Ask anything about your molecules…'}
+          placeholder={chat.busy ? (agentic ? 'The agent is working… type to add an instruction' : 'Working… you can open another chat meanwhile') : mode ? 'Tell the agent what to do…' : 'Ask anything about your molecules…'}
           className="block w-full resize-none rounded-2xl border border-ink/15 bg-card py-4 pl-5 pr-14 text-[15px] leading-relaxed shadow-[0_18px_40px_-28px_rgba(10,16,22,0.35)] outline-none transition-colors focus:border-ink/40" />
-        <button type="submit" aria-label="Send" disabled={!text.trim() || chat.busy || status !== 'open'}
+        <button type="submit" aria-label="Send" disabled={!text.trim() || (chat.busy && !agentic) || status !== 'open'}
           className="absolute bottom-2.5 right-2.5 flex h-9 w-9 items-center justify-center rounded-xl bg-ink text-paper transition-opacity disabled:opacity-25">
-          {chat.busy ? <span className="h-3 w-3 rounded-[3px] bg-paper" /> : <Icon name="send" className="h-4 w-4" />}
+          {chat.busy && !text.trim() ? <span className="h-3 w-3 rounded-[3px] bg-paper" /> : <Icon name="send" className="h-4 w-4" />}
         </button>
       </form>
       {mode && <div className="mt-2"><ModePill /></div>}
