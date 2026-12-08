@@ -1,11 +1,11 @@
-"""The chat agent's action tools as SDK function tools, behind the permission gate (gate.py).
+"""The chat agent's action tools, behind the permission gate (gate.py).
 
 In "normal" mode a call that is not yet approved does not run: it raises an approval card for the user and tells
 the model to stop and wait. In "auto" mode it runs. In plan mode and plain chat these tools are not offered at all."""
 
-# NOTE: deliberately no `from __future__ import annotations` (the Agents SDK resolves type hints from these modules).
+# NOTE: deliberately no `from __future__ import annotations` (app.agents.tooling reads the type hints from these modules).
 
-from agents import RunContextWrapper, function_tool
+from app.agents.tooling import RunContextWrapper, function_tool
 
 from app.agents.agent_tools.gated import TITLES, _dump, act_call, ask
 from app.agents.agent_tools.jobs import dock_molecules, find_synthesis_route, generate_candidates, sweep_quantum_model, train_quantum_model

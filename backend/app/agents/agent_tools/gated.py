@@ -1,6 +1,6 @@
 """Running one action through the permission gate, and asking the user a question."""
 
-# NOTE: deliberately no `from __future__ import annotations` (the Agents SDK resolves type hints from these modules).
+# NOTE: deliberately no `from __future__ import annotations` (app.agents.tooling reads the type hints from these modules).
 
 import json
 import time

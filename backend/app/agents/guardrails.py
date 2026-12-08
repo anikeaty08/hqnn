@@ -3,7 +3,7 @@
 Input: a cheap check — on-topic? an injection attempt? — before the main model spends any tokens.
 Output: every number in an answer must trace to a tool result or a citation; otherwise retry once
 with a stricter instruction, then refuse. Both are pure functions so they are unit-tested exactly;
-the SDK wrappers in `wiring.py` only adapt them."""
+the agent runner (`graph/runner.py`) and the turn (`ask.py`) call them."""
 
 from __future__ import annotations
 
@@ -167,58 +167,3 @@ STRICT_RETRY = (
     "if a number is not available, say you don't have it instead of estimating."
 )
 OUTPUT_REFUSAL = "I couldn't verify every number in my answer against the platform's results, so I won't state it. Try asking for a specific value or run the prediction first."
-
-# --- streaming the `text` field of a JSON answer ----------------------------------------------
-
-
-class JsonTextStreamer:
-    """The typed answer is JSON (`{"text": "...", "citations": [...], "confidence": "..."}`) but the
-    user should see prose arrive token by token. This extracts the string value of the top-level
-    "text" key incrementally from streamed JSON fragments, handling escapes split across chunks."""
-
-    def __init__(self, key: str = "text"):
-        self._key = key
-        self._buf = ""
-        self._state = "seek"  # seek → in_string → done
-        self._esc = False
-        self._uni: str | None = None
-
-    def reset(self) -> None:
-        """A run holds several model responses (a short note, tool calls, then the answer). Each new
-        response is a new JSON document, so extraction starts over; without this, a note written
-        before a tool call used up the streamer and the final answer only appeared when complete."""
-        self._buf, self._state, self._esc, self._uni = "", "seek", False, None
-
-    def feed(self, chunk: str) -> str:
-        out: list[str] = []
-        if self._state == "done":
-            return ""
-        if self._state == "seek":
-            self._buf += chunk
-            m = re.search(r'"' + re.escape(self._key) + r'"\s*:\s*"', self._buf)
-            if not m:
-                return ""
-            chunk, self._buf, self._state = self._buf[m.end():], "", "in_string"
-        for ch in chunk:
-            if self._uni is not None:
-                self._uni += ch
-                if len(self._uni) == 4:
-                    try:
-                        out.append(chr(int(self._uni, 16)))
-                    except ValueError:
-                        pass
-                    self._uni = None
-            elif self._esc:
-                self._esc = False
-                if ch == "u":
-                    self._uni = ""
-                else:
-                    out.append({"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}.get(ch, ch))
-            elif ch == "\\":
-                self._esc = True
-            elif ch == '"':
-                self._state = "done"
-                break
-            else:
-                out.append(ch)
-        return "".join(out)

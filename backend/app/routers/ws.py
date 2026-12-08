@@ -94,6 +94,12 @@ def _spawn_turn(conn: Connection, frame, running: dict[str, asyncio.Task]) -> No
     MAX_TURNS_PER_CONNECTION chats in parallel. The task outlives a disconnect so the answer is still
     stored and appears in history."""
     key = str(getattr(frame, "session_id", None) or uuid.uuid4())
+    if key in running and getattr(frame, "type", None) == "chat.send" and getattr(frame, "agent_mode", None) in ("normal", "auto"):
+        # The agent is working in this chat: what the user types now is handed to it (it reads it at its next step), not refused.
+        steer = asyncio.create_task(_on_frame(conn, frame))
+        _TURNS.add(steer)
+        steer.add_done_callback(_TURNS.discard)
+        return
     if key in running:
         conn.offer({"type": "chat.error", "session_id": key, "code": "busy", "message": "This chat is still answering. Wait for it to finish."})
         return

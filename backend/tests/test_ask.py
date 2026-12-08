@@ -91,29 +91,6 @@ def test_precision_matters_when_tracing():
     assert g.traced("3.4", [3.41]) and g.traced("3.41", [3.41]) and not g.traced("3.42", [3.41]) and g.traced("82%", [0.8213]) and not g.traced("90%", [0.8213])
 
 
-# ---------------- streaming the text field ----------------
-def test_json_text_streamer_handles_escapes_and_splits():
-    answer = json.dumps({"text": 'Line1\nLine2 "quoted" é \\ back', "citations": [], "confidence": "high"})
-    for size in (1, 2, 3, 7, 1000):
-        s = g.JsonTextStreamer()
-        out = "".join(s.feed(answer[i : i + size]) for i in range(0, len(answer), size))
-        assert out == 'Line1\nLine2 "quoted" é \\ back', size
-
-
-def test_json_text_streamer_ignores_other_keys_and_stops_at_the_end():
-    s = g.JsonTextStreamer()
-    out = s.feed('{"confidence": "text", "text": "hi"') + s.feed(', "citations": ["text"]}')
-    assert out == "hi" and s.feed("more") == ""
-
-
-def test_json_text_streamer_streams_the_next_response_after_a_reset():
-    s = g.JsonTextStreamer()
-    note = s.feed('{"text": "Looking up aspirin.", "confidence": "low"}')
-    assert note == "Looking up aspirin." and s.feed('{"text": "ignored"}') == ""  # one answer per response
-    s.reset()
-    assert s.feed('{"text": "LogP is ') + s.feed('1.31."}') == "LogP is 1.31."
-
-
 # ---------------- memory ----------------
 def test_explicit_remember_and_forget_requests():
     assert memory.explicit_fact("Remember that I prefer oral drugs.") == "I prefer oral drugs"
@@ -430,15 +407,11 @@ async def test_daily_token_cap_stops_new_turns(users):
         await ask(AskService(FakeRunner()), users["alice"], "explain this molecule")
 
 
-async def test_agent_session_matches_the_sdk_protocol_and_stores_only_conversation_text(users):
+async def test_the_agent_session_reads_only_the_conversation_text(users):
     sid = uuid.UUID((await ask(AskService(FakeRunner([("final", answer("x."))])), users["alice"], "molecule?"))[1][-1]["session_id"])
-    s = sess.AgentSession(sid)
-    await s.add_items([{"role": "assistant", "content": '{"text": "raw json draft"}'}, {"type": "function_call", "name": "x", "arguments": "{}"}, {"role": "tool", "content": "secret tool output"}])
-    items = await s.get_items()
-    assert [i["content"] for i in items] == ["molecule?", "x."]  # the SDK's own writes (drafts, JSON, tool traffic) never land in history
-    assert (await s.pop_item())["content"] == "x." and len(await s.get_items(limit=1)) == 1
-    await s.clear_session()
-    assert await s.get_items() == [] and hasattr(s, "session_id")
+    items = await sess.AgentSession(sid).get_items()
+    assert [i["content"] for i in items] == ["molecule?", "x."]  # tool traffic and drafts never land in history
+    assert len(await sess.AgentSession(sid).get_items(limit=1)) == 1
 
 
 async def test_editing_a_message_makes_a_new_version_and_the_model_sees_only_that_branch(users):
@@ -471,15 +444,13 @@ async def test_a_new_chat_uses_the_client_uuid_and_another_users_chat_id_is_not_
         await ask(AskService(FakeRunner([("final", answer("x"))])), users["bob"], "explain this molecule", session_id=mine)
 
 
-def test_sdk_agents_are_built_with_exactly_the_read_only_toolset():
-    pytest.importorskip("agents")
-    from app.agents import wiring
+def test_the_plain_chat_is_given_exactly_the_read_only_toolset():
     from app.agents.catalog import ask_tool_names
+    from app.agents.graph.runner import toolset
 
-    a = wiring.build_ask_agent(lambda k, p: None)
-    assert sorted(t.name for t in a.tools) == sorted(ask_tool_names()) and a.output_type is AskAnswer
-    assert a.input_guardrails and a.output_guardrails and a.model_settings.temperature == 0.2
-    assert "write" not in " ".join(t.name for t in a.tools) and not {"start_generation", "run_docking", "save_to_project"} & {t.name for t in a.tools}
+    names = set(toolset(None))
+    assert names == set(ask_tool_names())
+    assert not {"start_generation", "run_docking", "save_to_project"} & names
 
 
 _ = ChatSession

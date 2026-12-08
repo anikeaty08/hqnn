@@ -1,4 +1,4 @@
-"""Amazon Bedrock: Titan embeddings (and the model id the Agents SDK's LiteLLM adapter uses).
+"""Amazon Bedrock: Titan embeddings (and the model id LiteLLM uses).
 
 Production uses Titan via IAM role. `embedding_backend="hash"` is a deterministic, offline,
 signed-feature-hashing embedder so development, CI and tests need no AWS account; it is NOT a

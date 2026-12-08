@@ -1,5 +1,5 @@
-"""The tool context: who is acting and on what. It is passed to tools through the SDK's
-RunContextWrapper and is NEVER shown to the model, so the model cannot be talked into acting as
+"""The tool context: who is acting and on what. It is passed to tools through a
+RunContextWrapper (app/agents/tooling.py) and is NEVER shown to the model, so the model cannot be talked into acting as
 another user or in another project (ai-agents.md "The tool context")."""
 
 from __future__ import annotations
@@ -24,5 +24,5 @@ class AppContext:
     send: object | None = None  # async callable(dict) to this user's socket (streaming)
     has_subject: bool = False
     trusted_context: list[str] = field(default_factory=list)  # the question + subject summary: numbers here are not 'invented'
-    force_tool: bool = False  # set on a retry: the next model turn must call a tool (the SDK resets it to auto afterwards)
+    force_tool: bool = False  # set on a retry: the next model turn must call a tool (for that call only)
     extra_instructions: str = ""  # recalled memory + subject summary, appended to the system instructions

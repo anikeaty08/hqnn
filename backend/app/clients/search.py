@@ -1,4 +1,4 @@
-"""Web search for the agents. The SDK's hosted WebSearchTool is OpenAI Responses API only, so `search_web` is our own function tool over Tavily or Brave.
+"""Web search for the agents. A provider-hosted search tool is not portable across models, so `search_web` is our own function tool over Tavily or Brave.
 
 Privacy (security.md "AI safety"): queries go to a third party, so a query that contains a
 structure — a SMILES string a user has not published — is refused server-side, whatever the model

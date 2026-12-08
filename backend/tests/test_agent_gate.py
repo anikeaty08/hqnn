@@ -34,14 +34,15 @@ def test_only_normal_and_auto_are_offered_action_tools():
     assert gate.offered_actions("normal") == gate.ACTION_TOOLS == gate.offered_actions("auto")
 
 
-def test_the_sdk_toolset_by_mode():
-    from app.agents.wiring import build_ask_agent
+def test_the_toolset_by_mode():
+    from app.agents.graph.runner import toolset
 
-    names = lambda mode: {t.name for t in build_ask_agent(lambda *_: None, agent_mode=mode).tools}  # noqa: E731
+    names = lambda mode: set(toolset(mode))  # noqa: E731
     assert not names(None) & gate.ACTION_TOOLS
     assert not names("plan") & gate.ACTION_TOOLS
     assert names("normal") >= gate.ACTION_TOOLS and names("auto") >= gate.ACTION_TOOLS
-    assert "ask_user" not in names(None) and all("ask_user" in names(m) for m in ("normal", "plan", "auto"))  # questions in every agent mode
+    assert "ask_user" not in names(None) and all("ask_user" in names(m) for m in ("normal", "plan"))  # questions in normal and plan mode
+    assert "ask_user" not in names("auto")  # auto decides and carries on; it does not stop to ask
 
 
 async def _run(mode, approved, monkeypatch):

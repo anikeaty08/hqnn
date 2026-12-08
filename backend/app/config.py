@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     tavily_api_key: str = ""
     brave_api_key: str = ""
     ask_max_turns: int = 8
+    agent_max_steps: int = 60  # model calls one agent run may make (a plain chat is capped by ask_max_turns)
+    agent_max_nudges: int = 3  # times auto mode is sent back to work while its task list still has open items
+    agent_runs_at_once: int = 8  # paused runs the server resumes at the same time, across all users
 
     # long-term memory backend: "native" (built-in extractor) or "mem0" (the mem0 library on our Postgres)
     memory_backend: Literal["native", "mem0"] = "native"

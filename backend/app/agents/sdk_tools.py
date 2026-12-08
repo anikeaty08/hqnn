@@ -1,6 +1,6 @@
-# NOTE: deliberately no `from __future__ import annotations` — the Agents SDK builds each tool's JSON
+# NOTE: deliberately no `from __future__ import annotations` — tooling.py builds each tool's JSON
 # schema with typing.get_type_hints, which must resolve `RunContextWrapper` from this module's globals.
-"""Read-only tools as OpenAI Agents SDK function tools. Schemas come from type hints and docstrings,
+"""Read-only tools for the agent. Schemas come from type hints and docstrings,
 so code and schema cannot drift. Imported lazily (only when an agent is built)."""
 
 import json
@@ -8,7 +8,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel
 
-from agents import RunContextWrapper, function_tool
+from app.agents.tooling import RunContextWrapper, function_tool
 
 from app.agents.context import AppContext
 from app.agents.tool_impl import safe_call

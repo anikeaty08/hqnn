@@ -1,10 +1,10 @@
 """Tools that start jobs."""
 
-# NOTE: deliberately no `from __future__ import annotations` (the Agents SDK resolves type hints from these modules).
+# NOTE: deliberately no `from __future__ import annotations` (app.agents.tooling reads the type hints from these modules).
 
 from typing import Optional
 
-from agents import RunContextWrapper, function_tool
+from app.agents.tooling import RunContextWrapper, function_tool
 
 from app.agents.agent_tools.gated import _dump, act_call
 from app.agents.context import AppContext

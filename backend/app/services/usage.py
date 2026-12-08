@@ -70,6 +70,30 @@ async def check_allowance(user_id: uuid.UUID) -> None:
             raise QuotaExceeded("monthly AI token allowance used up; it resets on the 1st")
 
 
+async def frees_at(user_id: uuid.UUID) -> datetime | None:
+    """When the user can use the model again: the moment enough of the last 24 hours of use has aged out to get under the
+    cap (or the 1st of next month if the monthly allowance is what ran out). Used to queue an agent run until then."""
+    s = get_settings()
+    now = datetime.now(UTC)
+    times: list[datetime] = []
+    async with session_scope() as db:
+        cap = await daily_cap(db, user_id)
+        rows = (await db.execute(
+            select(TokenUsage.created_at, TokenUsage.tokens_in + TokenUsage.tokens_out).where(TokenUsage.user_id == user_id, TokenUsage.created_at >= now - timedelta(days=1)).order_by(TokenUsage.created_at)
+        )).all()  # fmt: skip
+        running = sum(int(n or 0) for _, n in rows)
+        if running >= cap:
+            for ts, n in rows:
+                running -= int(n or 0)
+                if running < cap:
+                    times.append((ts if ts.tzinfo else ts.replace(tzinfo=UTC)) + timedelta(days=1))
+                    break
+        if s.monthly_token_allowance and await used_since(db, user_id, _month_start(now)) >= s.monthly_token_allowance:
+            first = _month_start(now)
+            times.append(first.replace(year=first.year + (first.month == 12), month=first.month % 12 + 1))
+    return max(times) if times else now + timedelta(minutes=10)
+
+
 def _month_start(now: datetime) -> datetime:
     return now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 

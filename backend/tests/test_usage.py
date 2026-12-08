@@ -79,13 +79,13 @@ async def test_usage_endpoint(client, users):
 _ = uuid
 
 
-def test_the_agent_asks_the_model_provider_for_token_counts():
+def test_the_model_call_asks_the_provider_for_token_counts():
     """Without include_usage a streamed call reports zero tokens, so the meter and the allowance read ~0."""
-    pytest.importorskip("agents")
-    from app.agents.wiring import build_ask_agent
+    import inspect
 
-    agent = build_ask_agent(lambda *a: None)
-    assert agent.model_settings.include_usage is True, agent.name
+    from app.agents.graph import model
+
+    assert '"include_usage": True' in inspect.getsource(model.complete)
 
 
 async def test_a_listed_email_gets_its_own_daily_cap(users, monkeypatch):

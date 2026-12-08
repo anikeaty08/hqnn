@@ -74,10 +74,32 @@ class TurnProgress:
         self.state["steps"] = [dict(s) for s in steps]
         self.state["beat"] = utcnow().isoformat()
         async with session_scope() as db:
-            cs = (await db.execute(select(ChatSession).where(ChatSession.id == self.sid))).scalar_one_or_none()
+            cs = (await db.execute(select(ChatSession).where(ChatSession.id == self.sid).with_for_update())).scalar_one_or_none()
             if cs is not None:
-                cs.working = dict(self.state)
+                keep = (cs.working or {}).get("inbox")  # what the user wrote meanwhile is not ours to overwrite
+                cs.working = {**self.state, **({"inbox": keep} if keep else {})}
         self._saved_at = time.monotonic()
+
+
+async def push_inbox(sid: uuid.UUID, text: str) -> bool:
+    """Leave a message for the agent that is working in this chat. False if nothing is working there (the caller starts a turn)."""
+    async with session_scope() as db:
+        cs = (await db.execute(select(ChatSession).where(ChatSession.id == sid).with_for_update())).scalar_one_or_none()
+        if cs is None or not is_fresh(cs.working):
+            return False
+        cs.working = {**cs.working, "inbox": [*(cs.working.get("inbox") or []), text[:4000]][-20:]}
+        return True
+
+
+async def pull_inbox(sid: uuid.UUID) -> list[str]:
+    """What the user wrote while the agent was working; read once, at the agent's next step."""
+    async with session_scope() as db:
+        cs = (await db.execute(select(ChatSession).where(ChatSession.id == sid).with_for_update())).scalar_one_or_none()
+        if cs is None or not (cs.working or {}).get("inbox"):
+            return []
+        said = list(cs.working["inbox"])
+        cs.working = {k: v for k, v in cs.working.items() if k != "inbox"}
+        return said
 
 
 def describe(working: dict | None) -> dict:

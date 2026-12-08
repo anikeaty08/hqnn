@@ -14,6 +14,18 @@ from app.models.base import Base, CreatedAtMixin, IdMixin, utcnow
 EMBEDDING_DIM = 1024
 
 
+class AgentPause(IdMixin, CreatedAtMixin, Base):
+    """An agent run waiting for its owner's token allowance. One row per chat; the server carries the run on at `resume_at`."""
+
+    __tablename__ = "agent_pauses"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    session_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("chat_sessions.id", ondelete="CASCADE"), nullable=False, unique=True)
+    resume_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    text: Mapped[str] = mapped_column(Text, nullable=False)  # what the agent is told when it carries on
+    reason: Mapped[str | None] = mapped_column(String(200))
+
+
 class ChatSession(IdMixin, CreatedAtMixin, Base):
     __tablename__ = "chat_sessions"
     __table_args__ = (Index("ix_chat_sessions_user_live", "user_id", "deleted_at"),)

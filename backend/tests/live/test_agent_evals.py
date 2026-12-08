@@ -17,16 +17,6 @@ from app.services.projects import ProjectService
 
 pytestmark = pytest.mark.skipif(not (os.environ.get("RUN_LIVE_EVALS") and os.environ.get("OPENAI_API_KEY")), reason="live evals call the model: set RUN_LIVE_EVALS=1 and OPENAI_API_KEY")
 
-@pytest.fixture(autouse=True)
-def fresh_model_client():
-    """The Agents SDK keeps one global OpenAI client, tied to the event loop it was first used on. Each test has its own loop,
-    so every test gets a new client (production runs one loop and does not need this)."""
-    from agents import set_default_openai_client
-    from openai import AsyncOpenAI
-
-    set_default_openai_client(AsyncOpenAI(api_key=os.environ["OPENAI_API_KEY"]), use_for_tracing=False)
-
-
 ACTIONS = {"generate_candidates", "dock_molecules", "save_to_project", "screen_molecules", "train_quantum_model", "write_report",
            "find_synthesis_route", "sweep_quantum_model", "decide_molecule", "set_project_goal"}
 PROMISES = re.compile(r"\b(i will|i'll|we will) (notify|get back|let you know|message you)\b", re.I)

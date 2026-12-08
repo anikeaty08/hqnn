@@ -1,6 +1,6 @@
-"""`AgentSession`: the Agents SDK's session interface implemented on our own tables
+"""`AgentSession`: the conversation history the agent reads, taken from our own tables
 (ai-agents.md "Memory"). An edit or delete changes what the *next turn sees*, and a reconnect
-replays from the database, because history lives in `chat_messages`, not in the SDK.
+replays from the database, because history lives in `chat_messages`.
 
 A conversation is a tree: every message points at the one it answers (`parent_id`), and editing a
 message starts a sibling branch. The model sees only the branch being continued — the chain of
@@ -31,9 +31,7 @@ def _text_of(item: dict) -> str | None:
 
 
 class AgentSession:
-    """Implements `agents.memory.Session` (structurally) over `chat_messages`."""
-
-    session_settings = None
+    """Reads a chat's history from `chat_messages`."""
 
     def __init__(self, session_id: uuid.UUID, tip: uuid.UUID | None = None, exclude: uuid.UUID | None = None, branch: bool = False):
         self.session_id = str(session_id)
@@ -42,7 +40,7 @@ class AgentSession:
         # branch=False: every live message in time order (tools and tests that read a whole session).
         self.tip = tip
         self.branch = branch
-        # The turn's own user message is already stored (so it can be edited/deleted); the SDK passes
+        # The turn's own user message is already stored (so it can be edited/deleted); the runner adds
         # it as the *new input*, so history must not repeat it or the model would see it twice.
         self.exclude = exclude
 
@@ -59,26 +57,6 @@ class AgentSession:
             rows = list(reversed(chain))
         items = [{"role": r.role, "content": r.content} for r in rows if r.role in KEEP_ROLES and r.id != self.exclude]
         return items[-limit:] if limit else items
-
-    async def add_items(self, items: list[dict]) -> None:
-        """Deliberately a no-op. The SDK calls this after every run, including runs whose answer a
-        guardrail then discards; storing them put raw JSON and abandoned drafts ("I'll look up...")
-        into the history the model rereads. `AskService` is the only writer: one user message and
-        one final answer per turn."""
-        return None
-
-    async def pop_item(self) -> dict | None:
-        async with session_scope() as db:
-            m = (await db.execute(select(ChatMessage).where(ChatMessage.session_id == self._sid, ChatMessage.deleted_at.is_(None)).order_by(ChatMessage.created_at.desc()).limit(1))).scalar_one_or_none()
-            if m is None:
-                return None
-            m.deleted_at = utcnow()
-            return {"role": m.role, "content": m.content}
-
-    async def clear_session(self) -> None:
-        async with session_scope() as db:
-            for m in (await db.execute(select(ChatMessage).where(ChatMessage.session_id == self._sid, ChatMessage.deleted_at.is_(None)))).scalars():
-                m.deleted_at = utcnow()
 
 
 _ = (json, _text_of)

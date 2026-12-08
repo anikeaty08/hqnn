@@ -2,8 +2,8 @@
 `chat_sessions` / `chat_messages`.
 
 The model run is behind a small `AskRunner` protocol so the flow — session, guardrails, streaming,
-persistence, citations, memory, token accounting — is tested without a model; `SdkRunner` adapts the
-Agents SDK for production."""
+persistence, citations, memory, token accounting — is tested without a model; `LangGraphRunner`
+(app/agents/graph) is the production runner."""
 
 from __future__ import annotations
 
@@ -21,15 +21,16 @@ from app.agents import gate, guardrails, instructions, relevance
 from app.agents.context import AppContext
 from app.agents.memory import MemoryService, format_for_instructions, memory_store
 from app.services import usage as usage_service
-from app.agents.progress import TurnProgress
+from app.agents.progress import TurnProgress, push_inbox
 from app.agents.project_context import build_project_context
 from app.agents.session import AgentSession
 from app.agents.steps import StepRecorder
 from app.agents.subjects import format_subject, load_subject
 from app.agents.wiring import AskAnswer
+from app.agents import paused
 from app.config import get_settings
 from app.core.db import session_scope
-from app.core.errors import AppError, Invalid, NotFound
+from app.core.errors import AppError, Invalid, NotFound, QuotaExceeded
 from app.core.deps import require_project
 from app.models.ai import ChatMessage, ChatMessageRevision, ChatSession, ToolCall
 from app.models.base import utcnow
@@ -54,68 +55,6 @@ def wants_a_plan(text: str) -> bool:
     return len(text.split()) >= 5 and bool(_TASK_WORDS.search(text))
 
 
-class SdkRunner:
-    """Production runner on the OpenAI Agents SDK (Claude on Bedrock through LiteLLM)."""
-
-    async def stream(self, ctx: AppContext, session: AgentSession, user_text: str, stricter: bool) -> AsyncIterator[tuple[str, Any]]:
-        from agents import InputGuardrailTripwireTriggered, MaxTurnsExceeded, OutputGuardrailTripwireTriggered, Runner
-        from openai.types.responses import ResponseTextDeltaEvent
-
-        from app.agents.wiring import build_ask_agent
-
-        events: list[tuple[str, dict]] = []
-
-        async def collect(kind: str, payload: dict) -> None:
-            events.append((kind, payload))
-
-        ctx.emit = collect  # tools (update_plan) push events into this turn's stream
-
-        # Plan mode on a real task: the first thing it does is write the task list (the SDK returns to automatic after one tool call).
-        first_plan = ctx.agent_mode == "plan" and not ctx.plan and wants_a_plan(user_text)
-        agent = build_ask_agent(collect, force_tool="update_plan" if first_plan else ctx.force_tool, agent_mode=ctx.agent_mode)
-        if stricter:
-            ctx.extra_instructions += "\n\n" + guardrails.STRICT_RETRY
-        streamer = guardrails.JsonTextStreamer()
-        result = None
-        spent = lambda: (result.context_wrapper.usage.input_tokens, result.context_wrapper.usage.output_tokens) if result is not None else (0, 0)  # noqa: E731
-        try:
-            result = Runner.run_streamed(agent, user_text, context=ctx, max_turns=get_settings().ask_max_turns, session=session)
-            async for ev in result.stream_events():
-                if ev.type == "raw_response_event" and getattr(ev.data, "type", "") == "response.created":
-                    streamer.reset()  # a new model response: a new JSON answer to extract text from
-                if ev.type == "raw_response_event" and isinstance(ev.data, ResponseTextDeltaEvent):
-                    piece = streamer.feed(ev.data.delta)
-                    if piece:
-                        yield "token", piece
-                while events:
-                    k, p = events.pop(0)
-                    if k == "chat.tool_call":
-                        streamer.reset()
-                        yield "tool_call", p
-                    elif k == "chat.plan":
-                        yield "plan", p["items"]
-                    elif k == "chat.approval":
-                        yield "approval", p
-                    elif k == "chat.question":
-                        yield "question", p
-                    elif k == "chat.job":
-                        yield "job", p
-            final = result.final_output
-            usage = result.context_wrapper.usage
-            yield "usage", (usage.input_tokens, usage.output_tokens)
-            yield "final", final if isinstance(final, AskAnswer) else AskAnswer(text=str(final))
-        except InputGuardrailTripwireTriggered:
-            yield "blocked", "input"
-        except OutputGuardrailTripwireTriggered as exc:
-            yield "usage", spent()  # a refused draft still cost tokens
-            info = getattr(getattr(exc.guardrail_result, "output", None), "output_info", None)
-            log.info("ask: output guardrail tripped; untraced numbers: %s", getattr(info, "untraced", info))
-            yield "blocked", "output"
-        except MaxTurnsExceeded:  # a polite partial answer, not a crash
-            yield "usage", spent()
-            yield "final", AskAnswer(text="I ran out of steps before finishing. Here is what I found so far; ask a narrower question to continue.", confidence="low")
-
-
 PROVIDER_RETRIES = 2
 RETRY_BACKOFF_S = 1.5
 # Errors that say "try again" rather than "this request is wrong": dropped connections, timeouts, an
@@ -134,9 +73,15 @@ def is_transient(exc: BaseException) -> bool:
     return False
 
 
+def _default_runner() -> AskRunner:
+    from app.agents.graph.runner import LangGraphRunner
+
+    return LangGraphRunner()
+
+
 class AskService:
     def __init__(self, runner: AskRunner | None = None, on_topic=None):
-        self.runner = runner or SdkRunner()
+        self.runner = runner or _default_runner()
         self.on_topic = on_topic or relevance.llm_on_topic
         self.s = get_settings()
 
@@ -165,6 +110,8 @@ class AskService:
     async def send(self, user_id: uuid.UUID, text: str, session_id: uuid.UUID | None, subject: dict | None, project_id: uuid.UUID | None, out,
                    parent_id: uuid.UUID | None = None, edit_of: uuid.UUID | None = None, agent_mode: str | None = None, approved: list[dict] | None = None) -> dict:
         """Run one turn. While it runs the chat carries a marker of what it is doing, so closing the page does not lose it."""
+        if agent_mode in ("normal", "auto") and session_id is not None and await self._steer(user_id, session_id, text, parent_id, out):
+            return {"session_id": str(session_id), "queued": True}  # the agent is working: it reads this at its next step
         progress = TurnProgress()
         try:
             return await self._turn(progress, user_id, text, session_id, subject, project_id, out, parent_id, edit_of, agent_mode, approved)
@@ -176,8 +123,13 @@ class AskService:
         """The turn itself. `out(frame: dict)` pushes frames to the user's socket (token streaming goes
         straight to the socket this task holds; it does not need NOTIFY)."""
         usage_service.current_user.set(user_id)  # the relevance check and the turn record their tokens to this user
-        await usage_service.check_allowance(user_id)
         sid, project_id, agent_mode = await self._session(user_id, session_id, subject, project_id, agent_mode)
+        try:
+            await usage_service.check_allowance(user_id)
+        except QuotaExceeded:
+            if agent_mode not in ("normal", "auto"):
+                raise
+            return await self._queue_for_tokens(user_id, sid, text, parent_id, edit_of, out)  # an agent waits for its allowance instead of failing
         await progress.begin(sid, text)
         async with session_scope() as db:
             # A follow-up inside a conversation that already got an answer is on-topic by context.
@@ -208,6 +160,7 @@ class AskService:
         bad_numbers = 0
         rec = StepRecorder()
         provider_retries = 0
+        pause = None
         for attempt in range(3):  # output guardrail: retry with a corrective instruction, then refuse
             blocked = None
             while True:  # a dropped connection is retried here without using up a guardrail attempt
@@ -240,6 +193,8 @@ class AskService:
                             answer = val
                         elif kind == "blocked":
                             blocked = val
+                        elif kind == "paused":
+                            pause = val
                     break
                 except AppError:
                     raise
@@ -257,6 +212,8 @@ class AskService:
                                "message": "The AI model could not be reached. Check the model configuration and credentials, then try again."
                                if not is_transient(exc) else "The AI model kept dropping the connection. Try again in a moment."})  # fmt: skip
                     return {"session_id": str(sid), "error": "model_unavailable"}
+            if pause is not None:
+                break
             if blocked == "input":
                 answer = AskAnswer(text=guardrails.REFUSALS["off_topic"], confidence="low")
                 break
@@ -297,6 +254,8 @@ class AskService:
                 bad_numbers += 1
                 if bad_numbers >= 2:  # one corrective retry for untraced numbers, then refuse
                     break
+        if pause is not None:
+            return await self._pause_turn(user_id, sid, user_msg, text, ctx, rec, usage, pause, out)
         if answer is None:
             answer = AskAnswer(text=guardrails.OUTPUT_REFUSAL, confidence="low")
         elif not ctx.tool_results and answer.confidence == "high":
@@ -306,7 +265,8 @@ class AskService:
         mid = await self._store(sid, "assistant", answer.text, citations, answer.confidence, parent=user_msg, tokens=usage,
                                 steps=steps, thought_ms=thought_ms)  # fmt: skip
         await self._trace(sid, mid, ctx.tool_log)
-        await usage_service.record(user_id, "ask", self.s.openai_model, usage[0], usage[1], session_id=sid)
+        if not getattr(self.runner, "records_usage", False):  # the graph runner records each model call itself, as it happens
+            await usage_service.record(user_id, "ask", self.s.openai_model, usage[0], usage[1], session_id=sid)
         async with session_scope() as db:
             changed = {"saved": [], "forgotten": []}
             if remembering:  # facts come from the user's own words only, and stay in this chat's project
@@ -317,6 +277,48 @@ class AskService:
         await out({"type": "chat.done", "message_id": str(mid), "session_id": str(sid), "citations": citations, "confidence": answer.confidence,
                    "text": answer.text, "steps": steps, "thought_ms": thought_ms})  # fmt: skip
         return {"message_id": str(mid), "session_id": str(sid)}
+
+    async def _steer(self, user_id: uuid.UUID, sid: uuid.UUID, text: str, parent_id: uuid.UUID | None, out) -> bool:
+        """The agent is already working in this chat: leave it the message, to be read at its next step. False if it is not working."""
+        async with session_scope() as db:
+            cs = (await db.execute(select(ChatSession).where(ChatSession.id == sid))).scalar_one_or_none()
+            if cs is None or cs.user_id != user_id or cs.deleted_at is not None:
+                return False
+        if not await push_inbox(sid, text):
+            return False
+        parent = await self._parent_for(sid, parent_id, None)
+        mid = await self._store(sid, "user", text, None, None, parent=parent)
+        await out({"type": "chat.queued", "session_id": str(sid), "message_id": str(mid)})
+        return True
+
+    async def _queue_for_tokens(self, user_id: uuid.UUID, sid: uuid.UUID, text: str, parent_id, edit_of, out) -> dict:
+        """The allowance is used up before the agent even starts: keep the request, and start it when the allowance is back."""
+        parent = await self._parent_for(sid, parent_id, edit_of)
+        user_msg = await self._store(sid, "user", text, None, None, parent=parent)
+        at = await usage_service.frees_at(user_id)
+        return await self._wait_message(user_id, sid, user_msg, paused.resume_text(None, text), at, "daily limit reached", [], out)
+
+    async def _pause_turn(self, user_id: uuid.UUID, sid: uuid.UUID, user_msg: uuid.UUID, text: str, ctx: AppContext, rec, usage, pause: dict, out) -> dict:
+        """The allowance ran out in the middle of the task: save where it was, queue it, and tell the user plainly."""
+        steps, _ = rec.finish(ctx.tool_log)
+        at = None
+        if pause.get("resume_at"):
+            from datetime import datetime
+
+            at = datetime.fromisoformat(pause["resume_at"])
+        return await self._wait_message(user_id, sid, user_msg, paused.resume_text(ctx, text), at, pause.get("reason", ""), steps, out)
+
+    async def _wait_message(self, user_id, sid, user_msg, resume: str, at, reason: str, steps: list[dict], out) -> dict:
+        when, place = await paused.create(user_id, sid, at, resume, reason)
+        shown = when.strftime("%d %b %H:%M UTC")
+        reply = (f"I've paused: the AI token allowance is used up ({reason or 'daily limit'}). Everything done so far is saved. "
+                 f"I'll carry on by myself at **{shown}**" + (f" (number {place} in the queue)" if place > 1 else "") + ". You can close this page; the work and the results will be here when you come back.")  # fmt: skip
+        mid = await self._store(sid, "assistant", reply, [], "medium", parent=user_msg, steps=steps)
+        async with session_scope() as db:
+            await emit(db, user_id, "chat.done", {"session_id": str(sid), "message_id": str(mid)})
+        await out({"type": "chat.paused", "session_id": str(sid), "resume_at": when.isoformat(), "place": place})
+        await out({"type": "chat.done", "message_id": str(mid), "session_id": str(sid), "citations": [], "confidence": "medium", "text": reply, "steps": steps, "thought_ms": 0})
+        return {"message_id": str(mid), "session_id": str(sid), "paused": True}
 
     @staticmethod
     def _citations(answer: AskAnswer, ctx: AppContext) -> list[dict]:

@@ -1,6 +1,8 @@
 """System instructions. They state the rules; the *enforcement* lives in code (read-only tools,
 server-side tool context, guardrails) so a clever prompt cannot talk the agent out of them."""
 
+import re
+
 REFERENCE_SHEET = """Reference sheet (standard published thresholds):
 - Lipinski rule of five: molecular weight <= 500 Da, LogP <= 5, H-bond donors <= 5, H-bond acceptors <= 10.
 - Veber: rotatable bonds <= 10, TPSA <= 140.
@@ -61,9 +63,24 @@ AGENT MODE (normal). You can now act as well as answer. This overrides "you are 
 - A started job returns at once with a job id. Say it was started and what you will do when it finishes; do not invent its results.
 """
 
-AGENT_AUTO = AGENT_NORMAL.replace("(normal)", "(auto)").replace(
-    "- Before an action the user is asked to approve it. When an action says awaiting_approval, say in one sentence what you would do, then stop and wait. After approval, call it again with exactly the same arguments.\n",
-    "- Actions run immediately, without asking. Be deliberate: say what you are doing in your task list, and prefer the smallest action that answers the goal.\n")
+_NO_QUESTIONS = re.compile(r"^- When a choice matters and the user has not made it, call ask_user.*"+chr(10), re.M)
+_APPROVAL = re.compile(r"^- Before an action the user is asked to approve it.*"+chr(10), re.M)
+
+
+def _auto(text: str) -> str:
+    text = _NO_QUESTIONS.sub("", text.replace("(normal)", "(auto)"))
+    text = _APPROVAL.sub("- Actions run immediately, without asking."+chr(10), text)
+    return re.sub(r"ask_user[^.]*[.]", "", text)
+
+
+AGENT_AUTO = _auto(AGENT_NORMAL) + """
+AUTONOMOUS. You are given a goal and you work until it is finished. This can take many tool calls in a row; that is expected.
+- Do not ask for permission or confirmation, and never end a reply with "Would you like...?" or "Let me know...". If something is unclear, choose the sensible default, do the work, and say in one line what you assumed.
+- Write your task list with update_plan first, then work through every item in order. Do not give your final answer while an item is still pending or doing.
+- If a step fails, retry it once with simpler settings or use another route; if it still cannot be done, mark it done with a note saying why and carry on with the rest.
+- Many molecules: read them with list_project_molecules (all pages), and screen, dock or decide in batches until every one you were asked to cover is handled. Do not stop after the first batch.
+- Your final answer reports what was done, using only numbers from tool results, and what the user could do next.
+"""
 
 AGENT_PLAN = """
 AGENT MODE (plan). The user wants a plan before anything happens. You have no action tools.

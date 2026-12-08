@@ -80,6 +80,9 @@ async def lifespan(app: FastAPI):
     from app.workflow.runner import resume_stale
 
     workflow_task = asyncio.create_task(resume_stale(recovery_stop)) if s.app_env != "test" else None
+    from app.agents.paused import follow as follow_paused
+
+    paused_task = asyncio.create_task(follow_paused(recovery_stop)) if s.app_env != "test" else None
     try:  # models promoted outside the Quantum Lab (offline training) get their database rows
         from app.ml.register import sync
 
@@ -105,6 +108,8 @@ async def lifespan(app: FastAPI):
         await jobs_task
     if workflow_task:
         await workflow_task
+    if paused_task:
+        await paused_task
     await hub.stop()
     await dispose()
 

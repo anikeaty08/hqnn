@@ -34,7 +34,7 @@ ml = [
   "torch>=2.3", "pennylane>=0.38", "scikit-learn>=1.5", "xgboost>=2.1",
   "chemprop>=2.0", "mlflow>=2.15", "pandas>=2.2", "amazon-braket-pennylane-plugin>=1.28",
 ]
-ai = ["openai-agents[litellm]>=0.2", "langgraph>=0.2"]
+ai = ["litellm>=1.50", "langgraph>=0.2"]
 # Long-term memory on mem0 (MEMORY_BACKEND=mem0): pgvector through psycopg, fastembed for local embeddings
 memory = ["mem0ai>=2.2", "psycopg[binary,pool]>=3.2", "fastembed>=0.4"]
 # Running the trained circuit on IBM Quantum hardware (scripts/ibm_hardware_check.py)
