@@ -27,9 +27,9 @@ flowchart TD
 |---|---|---|
 | **From scratch** | A target and objectives only | v1 |
 | **From a seed molecule** | An existing molecule; generates close analogues | v1 |
-| **From a scaffold** | A fixed core structure; varies only the substituents | stretch goal |
+| **From a scaffold** | A fixed core structure; varies only the substituents | implemented |
 
-Scaffold-constrained generation is real chemistry control, but it is a meaningfully harder generation problem than the other two. It ships after scratch and seed generation are solid, not alongside them — promising all three in the first build is the kind of scope slip that sinks a solo timeline.
+Scaffold mode canonicalizes the requested core and checks every mutation with an RDKit substructure match before scoring. Candidates that lose the core are discarded; valid analogues use the same validation, prediction, constraint scoring, deduplication, and lineage pipeline as seed mode.
 
 ## Objectives are the shared constraint system
 
