@@ -43,7 +43,37 @@ Data: PostgreSQL + pgvector · Redis cache · S3 (files, trained models)
 Outside: language-model provider via LiteLLM · PubChem · ChEMBL · UniProt · RCSB · PubMed
 ```
 
-Diagrams are in [`docs/diagrams`](docs/diagrams) and the reasoning behind each part is in [`docs/design`](docs/design).
+### Diagrams of the system as built
+
+![Architecture](docs/diagrams/current-architecture.png)
+
+![Data flow, level 0](docs/diagrams/current-dfd-level0.png)
+
+![Data flow, level 1](docs/diagrams/current-dfd-level1.png)
+
+![Data flow, level 2: one agent run](docs/diagrams/current-dfd-level2-agent.png)
+
+![Sequence of a multi-step task](docs/diagrams/current-sequence-agent-task.png)
+
+![Build-test-release loop](docs/diagrams/current-process.png)
+
+The reasoning behind each part is in [`docs/design`](docs/design).
+
+### Earlier design diagrams
+
+These come from the first design pass. Where they differ from the diagrams above (for example they name the OpenAI Agents SDK and a 47-endpoint model), the diagrams above describe the built system.
+
+| Diagram | |
+|---|---|
+| [User flow](docs/diagrams/user-flow.png) | [Tech stack](docs/diagrams/tech-stack.png) |
+| [System architecture](docs/diagrams/architecture.png) | [AWS deployment](docs/diagrams/aws-deployment.png) |
+| [Backend architecture](docs/diagrams/backend-architecture.png) | [Database schema](docs/diagrams/database-schema.png) |
+| [Job lifecycle](docs/diagrams/job-lifecycle.png) | [Realtime](docs/diagrams/realtime.png) |
+| [Agent wiring](docs/diagrams/agent-design.png) | [Agentic discovery](docs/diagrams/agentic-discovery.png) |
+| [GenAI architecture](docs/diagrams/genai-architecture.png) | [Generative Studio](docs/diagrams/generative-studio.png) |
+| [Quantum Lab](docs/diagrams/quantum-lab.png) | [HQNN model](docs/diagrams/hqnn-model.png) |
+| [ML pipeline](docs/diagrams/ml-pipeline.png) | [3D render pipeline](docs/diagrams/render-pipeline.png) |
+| [Security](docs/diagrams/security.png) | |
 
 ### The agent
 
