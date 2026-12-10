@@ -37,7 +37,7 @@ export default function ProjectPage() {
   }, [project.data, setProjectId]);
 
   useEffect(() => {
-    if (project.data && MOVED_TO_SETTINGS[asked]) router.replace(`/app/settings?s=${MOVED_TO_SETTINGS[asked]}`);
+    if (project.data && MOVED_TO_SETTINGS[asked]) router.replace(`/app/projects/${id}/settings?s=${MOVED_TO_SETTINGS[asked]}`);
   }, [asked, project.data, router]);
 
   if (project.error) {
@@ -62,7 +62,7 @@ export default function ProjectPage() {
         description={p.description || undefined}
         actions={
           <>
-            <Btn variant="outline" as={Link} href="/app/settings?s=general">Project settings</Btn>
+            <Btn variant="outline" as={Link} href={`/app/projects/${id}/settings`}>Project settings</Btn>
             <Btn as={Link} href="/app/predict">Check a molecule</Btn>
           </>
         }

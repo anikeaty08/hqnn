@@ -9,7 +9,7 @@ import { Btn, ErrorNote, Loading, Panel, cx } from '../../app/kit';
 
 /** Where each step is done. Steps without a page of their own stay on the project. */
 const go = (step, projectId) => ({
-  goal: { href: '/app/settings?s=general', label: 'Set the goal' },
+  goal: { href: `/app/projects/${projectId}/settings?s=general`, label: 'Set the goal' },
   add: { href: `/app/projects/${projectId}?tab=molecules`, label: 'Add molecules' },
   check: { href: '/app/predict', label: 'Check a molecule' },
   shortlist: { href: `/app/projects/${projectId}?tab=molecules`, label: 'Open the board' },

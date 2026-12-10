@@ -1,31 +1,37 @@
 'use client';
 
-import { Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
-import { Loading, PageHeader } from '../../../components/app/kit';
+import Link from 'next/link';
+import { Suspense, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { PageHeader } from '../../../components/app/kit';
 import { useWorkspace } from '../../../components/app/workspace';
 import { SettingsNav } from '../../../components/settings/console/SettingsNav';
 import { ACCOUNT, PROJECT } from '../../../components/settings/console/sections';
 
 function SettingsInner() {
+  const router = useRouter();
   const s = useSearchParams().get('s') || 'profile';
-  const { projects, project } = useWorkspace();
-  const account = ACCOUNT.find((x) => x.id === s);
-  const projectSection = PROJECT.find((x) => x.id === s);
-  const section = account || projectSection || ACCOUNT[0];
+  const { project } = useWorkspace();
+  const section = ACCOUNT.find((x) => x.id === s) || ACCOUNT[0];
+  const isProjectSection = PROJECT.some((x) => x.id === s);
 
-  let body;
-  if (!projectSection) body = section.render();
-  else if (!projects) body = <Loading rows={3} />;
-  else if (!project) body = <p className="text-[14px] text-taupe">Create a project to see its settings.</p>;
-  else body = <div key={project.id}>{section.render({ project, editable: project.role === 'owner' || project.role === 'editor' })}</div>;
+  // Old links such as /app/settings?s=members now live inside the project.
+  useEffect(() => {
+    if (isProjectSection && project) router.replace(`/app/projects/${project.id}/settings?s=${s}`);
+  }, [isProjectSection, project, s, router]);
+
+  const footer = project && (
+    <p className="px-3 text-[12px] leading-relaxed text-taupe">
+      Goal, members, sharing and models are set per project in <Link href={`/app/projects/${project.id}/settings`} className="text-ink underline underline-offset-4">{project.name} settings</Link>.
+    </p>
+  );
 
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow={projectSection ? `Settings · ${project?.name || 'project'}` : 'Settings · your account'} title={section.label} />
+      <PageHeader eyebrow="Settings · your account" title={section.label} />
       <div className="grid items-start gap-6 lg:grid-cols-[230px_minmax(0,1fr)]">
-        <SettingsNav current={section.id} />
-        <div className="min-w-0">{body}</div>
+        <SettingsNav label="Your account" base="/app/settings" items={ACCOUNT} current={section.id} footer={footer} />
+        <div className="min-w-0">{isProjectSection ? null : section.render()}</div>
       </div>
     </div>
   );
