@@ -82,6 +82,9 @@ target_structures(id, target_id FK, pdb_id, label, source)
 
 `docking_runs.target_id` and `generation_runs.target_id` reference this (both nullable). Details: [research-workspace.md](research-workspace.md).
 
+`training_runs.target_id` is also nullable so Quantum Lab experiments can appear in a target's
+workspace without making protein-specific context mandatory for general property-model training.
+
 ### Molecule funnel and lineage
 
 ```sql

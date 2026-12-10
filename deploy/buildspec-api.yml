@@ -1,0 +1,16 @@
+version: 0.2
+# Builds only the API/worker image (the website and heavy images have their own specs).
+env:
+  variables:
+    REG: "902284151052.dkr.ecr.ap-southeast-2.amazonaws.com"
+    TAG: "v1"  # override per build; the ECR repos are immutable
+phases:
+  pre_build:
+    commands:
+      - aws ecr get-login-password --region ap-southeast-2 | docker login --username AWS --password-stdin $REG
+  build:
+    commands:
+      - docker build -t $REG/hqnn-api:$TAG --build-arg EXTRAS="chem,ai,ml" backend
+  post_build:
+    commands:
+      - docker push $REG/hqnn-api:$TAG

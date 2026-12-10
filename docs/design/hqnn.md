@@ -15,7 +15,7 @@ SMILES → RDKit features → classical encoder → 8-qubit circuit → shared t
 - **Variational layers:** rotations plus a CNOT ring, 2–4 layers, trainable angles.
 - **Readout:** ⟨Z⟩ on each qubit gives 8 values in [−1, 1].
 - **Framework:** PennyLane inside PyTorch, trained end to end.
-- **Gradients:** adjoint differentiation on the simulator; parameter-shift on real hardware.
+- **Gradients:** backpropagation through the statevector simulator (exact; identical to adjoint to ~1e-8, but ~100× faster on a minibatch because PennyLane's adjoint cannot broadcast a batch and re-runs one circuit per sample — measured in `backend/app/ml`). Adjoint stays selectable. Parameter-shift on real hardware and shot-based runs.
 
 ## Multi-task heads
 

@@ -1,0 +1,1 @@
+param($f,[switch]$all) $o = wsl -d Ubuntu-24.04 -u root -- bash /mnt/c/Users/anike/AppData/Local/Temp/claude/s/527204161754/scratchpad/qa/r.sh /mnt/c/Users/anike/AppData/Local/Temp/claude/s/527204161754/scratchpad/qa/$f 2>&1 | Out-String -Width 400; $o -split "`n" | ? { $all -or $_ -notmatch "^PASS" }
