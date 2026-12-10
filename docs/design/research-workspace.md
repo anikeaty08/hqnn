@@ -39,7 +39,7 @@ target_structures(id, target_id FK, pdb_id, label, source)
 
 `docking_runs.target_id` and `generation_runs.target_id` reference `targets` (both nullable — a quick one-off docking run against a bare PDB id does not force creating a target first).
 
-**Target Workspace** is a filtered view over existing data, not new infrastructure: a target page shows its structures, the molecules docked or generated against it, the literature that mentions it, and the experiments run on it — all already queryable through the foreign keys above plus `literature_chunks`.
+**Target Workspace** is a permission-checked view over existing data: a target page shows its structures, molecules docked or generated against it, linked Quantum Lab experiments, and relevant literature retrieved from `literature_chunks`. Docking, generation, and training records link through nullable target foreign keys; literature is ranked for the target by the existing retrieval service.
 
 ## Molecule funnel and lineage
 

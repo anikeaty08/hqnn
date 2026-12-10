@@ -1,0 +1,17 @@
+version: 0.2
+# Builds only the heavy worker image (docking, training, renders: AWS Batch) and pushes it to ECR.
+# Source: zip of the repo (git archive) in S3. The ECR repos are immutable, so give every build its own TAG.
+env:
+  variables:
+    REG: "902284151052.dkr.ecr.ap-southeast-2.amazonaws.com"
+    TAG: "v1"  # override per build (start-build --environment-variables-override)
+phases:
+  pre_build:
+    commands:
+      - aws ecr get-login-password --region ap-southeast-2 | docker login --username AWS --password-stdin $REG
+  build:
+    commands:
+      - docker build -t $REG/hqnn-heavy:$TAG -f backend/Dockerfile.heavy backend
+  post_build:
+    commands:
+      - docker push $REG/hqnn-heavy:$TAG

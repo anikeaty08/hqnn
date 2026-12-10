@@ -6,7 +6,7 @@ A web platform that predicts drug properties with a hybrid quantum-classical mod
 
 The research question sits at the centre of the product: *does an HQNN hold its own against classical models in early-stage drug screening?* Every prediction can be run with the quantum model, a classical model, or both side by side.
 
-> **Status:** system design complete. Implementation follows the build phases in [section 7](#7-build-phases).
+> **Status:** phases 1–6 are implemented and tested locally: the research core, the platform API, jobs and realtime, Ask AI, Generative Studio with docking and renders, and Agentic Discovery, with a Next.js frontend for every section in [`frontend/`](frontend/). Projects are the shared layer for both assistants: instructions, knowledge, chats and memory per project. The full multi-task HQNN ensemble and its classical twin are being trained; until they are promoted, predictions show RDKit-computed values only. **Phase 7 (AWS launch) is not done:** Terraform validates but has not been applied. Phase 1 benchmark results are in [`docs/results/phase1-benchmark.md`](docs/results/phase1-benchmark.md). **Datasets, training commands, results and the agent's tools are in [`docs/TRAINING.md`](docs/TRAINING.md).**
 
 ---
 
@@ -70,13 +70,16 @@ The AI is two agents that share one wiring, not one chat box on every page.
 | How it runs | A streamed request | A background job that survives a closed tab |
 | What keeps it safe | It cannot write anything | Approval gates, a budget cap per run, playbooks |
 
-Both are built on the **OpenAI Agents SDK**, running **Claude on Amazon Bedrock** through the SDK's LiteLLM adapter. Switching to a GPT model is a one-line change. Capabilities:
+Both are built on the **OpenAI Agents SDK**, using **OpenAI models** with the key supplied via `OPENAI_API_KEY`. Capabilities:
 
 - **Context-aware** — Ask AI receives the subject on screen, so "why is this toxic?" needs no setup.
 - **Real tool calling** — the agents call the same services as the website, so every number comes from our models, not the language model.
 - **Result analysis** — explain patterns, compare candidates, summarise experiments.
-- **Literature and web search** — RAG over PubMed abstracts in pgvector, plus a web search tool; every claim is cited.
-- **Long-term memory** — facts about the user's work are recalled across threads.
+- **Literature and web search** — RAG over PubMed abstracts in pgvector (grown by every live PubMed search), live PubMed, plus a web search tool the model may choose; every claim is cited.
+- **Science databases** — measured potencies from ChEMBL, target biology from UniProt, structures from the RCSB PDB, labelled as measured rather than predicted.
+- **Projects as context** — each project carries instructions and a knowledge library that both agents use, with its chats grouped inside it.
+- **Long-term memory** — facts about the user's work are recalled across threads; facts learned in a project stay in that project, and the user can edit, delete or switch memory off.
+- **Visible work** — the agent keeps a task list for multi-step questions, and every answer has a trace of the tools it ran, their inputs and their timing.
 - **Workflow tracking** — Discovery shows its plan as a live checklist with step results as they arrive.
 - **Human approval gates** — anything slow or paid stops and asks first: large screening, generation, docking, quantum hardware.
 - **AI Research Report** — a finished campaign becomes a structured report where every number links to the step that produced it.
@@ -188,7 +191,7 @@ A research goal becomes a plan, the plan becomes rows in the database, and a ste
 
 ### 5.13 3D render pipeline
 
-RDKit builds the 3D conformer, headless Blender renders a still and a turntable on a Spot GPU instance, and the files land in S3.
+RDKit builds the 3D conformer, headless Blender renders a still and a turntable on a CPU Spot instance, and the files land in S3.
 
 ![Render pipeline](docs/diagrams/render-pipeline.png)
 
@@ -253,8 +256,11 @@ Ask AI comes before Discovery on purpose: it is cheap, it exercises every tool D
 ## 9. Repository layout
 
 ```
+backend/      FastAPI API + workers, Phase 1 research core (app/ml), tests  — see backend/README.md
+infra/        Terraform for AWS
 docs/
   diagrams/   system design diagrams (PNG and SVG)
   design/     design notes — the decisions behind the diagrams
+  results/    benchmark results (Phase 1)
 README.md     this document
 ```

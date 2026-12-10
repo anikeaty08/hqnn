@@ -46,7 +46,7 @@ The WebSocket follows the same rules: authenticated on its first frame, ownershi
 
 ## Least privilege
 
-- The API role can read and write its own S3 prefix, send to its SQS queues, and call Bedrock. Nothing else.
+- The API role can read and write its own S3 prefix, send to its SQS queues, and call Bedrock for Titan embeddings only. The OpenAI key is a Secrets Manager secret readable only by the ECS execution role. Nothing else.
 - Each worker type gets only what its job kinds need.
 - Containers run as a non-root user.
 - Dependencies are pinned and scanned in CI (`pip-audit`, `npm audit`).
