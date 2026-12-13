@@ -46,6 +46,32 @@ export default function Overview() {
       {projects && projects.length === 0 && <FirstProject />}
       {project && <Journey projectId={project.id} />}
 
+      <section className="relative overflow-hidden rounded-2xl border border-ink/10 bg-card p-6 lg:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-6">
+          <div className="max-w-2xl">
+            <Badge>New</Badge>
+            <h2 className="mt-4 font-serif text-[1.7rem] leading-tight">QDrugNet v2 is live</h2>
+            <p className="mt-2 text-[15px] leading-relaxed text-taupe">
+              One network now predicts 240 properties at once, from toxicity and ADME to solubility and activity, trained on 192,384 molecules.
+              Each answer comes from an ensemble of five models with a confidence label, and the quantum circuit sits beside its classical twin on every report.
+              In our tests the two score the same within 0.003 AUROC, so the platform shows both and claims no quantum advantage.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <Btn as={Link} href="/app/predict">Try a prediction</Btn>
+              <Btn variant="ghost" as={Link} href="/app/screening">Screen a batch</Btn>
+            </div>
+          </div>
+          <dl className="grid grid-cols-3 gap-x-8 gap-y-1 text-center">
+            {[['240', 'endpoints'], ['192k', 'molecules'], ['5', 'ensemble members']].map(([v, l]) => (
+              <div key={l}>
+                <dt className="font-serif text-[2rem] leading-none">{v}</dt>
+                <dd className="mt-1 text-[12px] text-taupe">{l}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
       <Stagger className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {QUICK.map((q) => (
           <Link key={q.href} href={q.href} className="group relative overflow-hidden rounded-2xl border border-ink/10 bg-card p-6 transition-[border-color,transform] duration-500 ease-snap hover:-translate-y-1 hover:border-ink/30">
@@ -105,11 +131,11 @@ export default function Overview() {
             )}
           </Panel>
 
-          <Panel dark caption="Model registry" title="HQNN in production">
+          <Panel dark caption="Model registry" title="QDrugNet v2 in production">
             <ErrorNote error={models.error} />
             {models.data && (
               models.data.production ? (
-                <p className="text-[15px] text-paper/80">Version <span className="font-mono text-paper">{models.data.production}</span> serves predictions. {models.data.versions.length} version{models.data.versions.length === 1 ? '' : 's'} registered.</p>
+                <p className="text-[15px] text-paper/80">Version <span className="font-mono text-paper">{models.data.production}</span> serves predictions: a quantum model and its classical twin, 240 endpoints. {models.data.versions.length} version{models.data.versions.length === 1 ? '' : 's'} registered.</p>
               ) : (
                 <p className="text-[15px] leading-relaxed text-paper/70">No model has been promoted yet, so reports show exact RDKit values. Train and promote one in Quantum Lab.</p>
               )

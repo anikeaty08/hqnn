@@ -105,7 +105,7 @@ const PILLARS = [
   {
     title: 'Predict',
     body: 'Paste a SMILES string or search a drug by name. The Molecule Report puts predictions, confidence, exact RDKit values, measured evidence, and the nearest approved drugs on one page.',
-    tags: ['47 endpoints', 'Confidence on each', 'Exact RDKit values'],
+    tags: ['240 endpoints', 'Confidence on each', 'Exact RDKit values'],
     tone: 'bg-card text-ink', muted: 'text-ink/70', panel: 'bg-paper',
   },
   {

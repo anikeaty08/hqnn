@@ -13,7 +13,7 @@ const TEXT =
   'EntangleBio turns a molecular idea into a connected trail of predictions, candidates, poses, and decisions. Every result keeps its evidence and next action close, so research moves forward without losing context.';
 const KEYS = ['predictions,', 'candidates,', 'poses,', 'decisions.'];
 const NODES = [
-  { label: 'Predictions', sub: '47 endpoints' },
+  { label: 'Predictions', sub: '240 endpoints' },
   { label: 'Candidates', sub: 'within your limits' },
   { label: 'Poses', sub: 'docked, scored' },
   { label: 'Decisions', sub: 'evidence attached' },

@@ -75,7 +75,7 @@ export function ModelDiagram() {
   return (
     <div ref={root} className="overflow-x-auto rounded-3xl bg-card p-4 shadow-[0_40px_80px_-50px_rgba(6,20,27,0.35)] thin-scroll sm:p-8">
       <svg viewBox="0 0 1200 520" className="mx-auto block min-w-[860px] w-full" role="img"
-        aria-label="Model architecture: 2,250 input features pass an encoder, then an 8-qubit, 4-layer quantum circuit (or a classical core of the same shape), then a trunk and 47 endpoint heads.">
+        aria-label="QDrugNet v2 architecture: 5,482 input features pass a residual backbone; an 8-qubit, 4-layer quantum circuit (or a parameter-matched classical layer) sits beside it, and both feed one output per endpoint, 267 in all.">
         <defs>
           <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0 0 L10 5 L0 10 z" fill={TAUPE} />
@@ -85,7 +85,7 @@ export function ModelDiagram() {
         {/* 1 · input */}
         <g data-pop>
           <rect x="30" y="196" width="150" height="128" rx="14" fill={PAPER} stroke={STONE} />
-          <text x="105" y="244" textAnchor="middle" fontFamily="Newsreader, serif" fontSize="30" fill={INK}>2,250</text>
+          <text x="105" y="244" textAnchor="middle" fontFamily="Newsreader, serif" fontSize="30" fill={INK}>5,482</text>
           <text x="105" y="270" textAnchor="middle" fontFamily="Geist, sans-serif" fontSize="13" fill={TAUPE}>molecular</text>
           <text x="105" y="288" textAnchor="middle" fontFamily="Geist, sans-serif" fontSize="13" fill={TAUPE}>features</text>
         </g>
@@ -94,16 +94,16 @@ export function ModelDiagram() {
         {/* 2 · encoder */}
         <g data-pop>
           <rect x="242" y="176" width="150" height="168" rx="14" fill={INK} />
-          <text x="317" y="224" textAnchor="middle" fontFamily="Geist, sans-serif" fontSize="12" letterSpacing="1.5" fill={STONE}>ENCODER</text>
-          <text x="317" y="262" textAnchor="middle" fontFamily="Newsreader, serif" fontSize="26" fill={PAPER}>256 → 128</text>
-          <text x="317" y="296" textAnchor="middle" fontFamily="JetBrains Mono, monospace" fontSize="12" fill={STONE}>610,184 params</text>
+          <text x="317" y="224" textAnchor="middle" fontFamily="Geist, sans-serif" fontSize="12" letterSpacing="1.5" fill={STONE}>BACKBONE</text>
+          <text x="317" y="262" textAnchor="middle" fontFamily="Newsreader, serif" fontSize="26" fill={PAPER}>1,024 × 2</text>
+          <text x="317" y="296" textAnchor="middle" fontFamily="JetBrains Mono, monospace" fontSize="12" fill={STONE}>residual blocks</text>
         </g>
         <path data-draw d="M394 260 H444" stroke={TAUPE} strokeWidth="1.6" fill="none" markerEnd="url(#arr)" />
 
         {/* 3 · the quantum core */}
         <g data-pop>
           <rect x="446" y="62" width="400" height="338" rx="18" fill={PAPER} stroke={STONE} />
-          <text x="466" y="90" fontFamily="Geist, sans-serif" fontSize="12" letterSpacing="1.5" fill={TAUPE}>QUANTUM CORE · 8 QUBITS · 4 LAYERS</text>
+          <text x="466" y="90" fontFamily="Geist, sans-serif" fontSize="12" letterSpacing="1.5" fill={TAUPE}>QUANTUM SIDE BRANCH · 8 QUBITS · 4 LAYERS</text>
         </g>
         {Array.from({ length: WIRES }).map((_, w) => (
           <g key={w}>
@@ -125,7 +125,7 @@ export function ModelDiagram() {
         <g data-pop>
           <rect x="446" y="462" width="400" height="44" rx="12" fill="none" stroke={TAUPE} strokeDasharray="5 5" />
           <text x="646" y="489" textAnchor="middle" fontFamily="Geist, sans-serif" fontSize="13.5" fill={TAUPE}>
-            or the classical twin: a 93-parameter layer in the same slot
+            or the classical twin: a parameter-matched layer in the same slot
           </text>
         </g>
 
@@ -134,8 +134,8 @@ export function ModelDiagram() {
         {/* 4 · trunk */}
         <g data-pop>
           <rect x="894" y="196" width="104" height="128" rx="14" fill={SAND} stroke={STONE} />
-          <text x="946" y="240" textAnchor="middle" fontFamily="Geist, sans-serif" fontSize="12" letterSpacing="1.5" fill={TAUPE}>TRUNK</text>
-          <text x="946" y="276" textAnchor="middle" fontFamily="Newsreader, serif" fontSize="28" fill={INK}>64</text>
+          <text x="946" y="240" textAnchor="middle" fontFamily="Geist, sans-serif" fontSize="12" letterSpacing="1.5" fill={TAUPE}>JOIN</text>
+          <text x="946" y="276" textAnchor="middle" fontFamily="Newsreader, serif" fontSize="22" fill={INK}>+ 8</text>
         </g>
 
         {/* 5 · heads */}
@@ -145,7 +145,7 @@ export function ModelDiagram() {
         {Array.from({ length: 9 }).map((_, i) => (
           <circle key={i} data-pop cx="1082" cy={96 + i * 41} r="7" fill={i % 4 === 0 ? INK : CARD} stroke={INK} strokeWidth="1.3" />
         ))}
-        <text data-pop x="1112" y="262" fontFamily="Newsreader, serif" fontSize="26" fill={INK}>47</text>
+        <text data-pop x="1112" y="262" fontFamily="Newsreader, serif" fontSize="26" fill={INK}>267</text>
         <text data-pop x="1112" y="284" fontFamily="Geist, sans-serif" fontSize="12" fill={TAUPE}>endpoints</text>
       </svg>
     </div>
@@ -197,9 +197,9 @@ export function Architecture() {
           <FlipText text="A small quantum circuit inside a normal network." />
         </h2>
         <p className="mt-6 max-w-xl leading-relaxed text-ink/70">
-          Molecules become 2,250 numbers, an encoder squeezes them down, and eight simulated qubits entangle them over
-          four layers before 47 heads read off the answers. Swap that one layer for a classical one and you have the
-          twin we compare against.
+          Molecules become 5,482 numbers that pass a residual backbone. Beside it, eight simulated qubits entangle an 8-number
+          summary over four layers, and the two are joined before 267 outputs read off the answers. Swap that one branch
+          for a classical one and you have the twin we compare against.
         </p>
         <div className="mt-14 lg:mt-20"><ModelDiagram /></div>
 

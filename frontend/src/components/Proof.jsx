@@ -8,12 +8,12 @@ import { FlipText, GridLines, Reveal } from './fx';
 if (typeof window !== 'undefined') gsap.registerPlugin(ScrollTrigger);
 
 // Every figure below comes from the production model cards and their held-out test metrics
-// (models/hqnn and models/hqnn-classical, trained on the same 86,018 curated molecules).
+// (QDrugNet v2: models/hqnn and models/hqnn-classical, trained on the same 192,384 curated molecules).
 const STATS = [
-  { value: 47, label: 'prediction endpoints', note: 'toxicity, ADME, physchem and activity' },
-  { value: 86018, label: 'curated training molecules', note: 'one split, one dataset hash' },
+  { value: 240, label: 'prediction endpoints', note: 'of 267 trained: toxicity, ADME, physchem and activity' },
+  { value: 192384, label: 'curated training molecules', note: '1.5 million labels, scaffold split' },
   { value: 5, label: 'ensemble members', note: 'each reports its own agreement' },
-  { value: 33, label: 'endpoints scored by AUROC', note: 'on a held-out test set' },
+  { value: 246, label: 'endpoints scored by AUROC', note: 'on unseen scaffolds, 30+ test labels each' },
 ];
 
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
@@ -47,7 +47,7 @@ function Stat({ value, label, note }) {
 
 // ── Proof: the numbers, and the quantum-vs-classical comparison stated honestly ──────────────
 
-const AUROC = { quantum: 0.792, classical: 0.775 };
+const AUROC = { quantum: 0.805, classical: 0.803, none: 0.802 };
 
 function Bar({ name, sub, value, dark, delay }) {
   const fill = useRef(null);
@@ -98,22 +98,24 @@ export function Proof() {
               Same data, same split, same architecture. Only the core differs.
             </h3>
             <p className="mt-6 max-w-md leading-relaxed text-ink/70">
-              The hybrid model swaps one small layer for a 96-parameter quantum circuit, and its classical twin swaps in
-              a 93-parameter one. Everything else is identical, so any difference is down to that layer alone.
+              QDrugNet v2 adds a 96-parameter quantum circuit beside its network. The classical twin adds a parameter-matched
+              layer in the same place, and a third version has no branch at all. Everything else is identical, so any
+              difference is down to that branch alone.
             </p>
             <p className="mt-4 max-w-md text-sm leading-relaxed text-taupe">
-              The hybrid scores slightly higher on average, by about 0.017 AUROC. That is a small gap, not a verdict:
-              it comes from one training run on one split, and we show both models on every report so you can judge it
-              for yourself.
+              The three land within 0.003 AUROC of each other, below the margin we fixed before running the study, so we
+              do not claim a quantum advantage. The circuit also trains more slowly. Both models appear on every report so
+              you can judge it for yourself.
             </p>
           </div>
 
           <div className="space-y-9">
-            <Bar name="Hybrid quantum" sub="Mean test AUROC over 33 endpoints" value={AUROC.quantum} dark delay={0} />
-            <Bar name="Classical twin" sub="Mean test AUROC over 33 endpoints" value={AUROC.classical} delay={0.15} />
+            <Bar name="Hybrid quantum" sub="Mean test AUROC, 246 endpoints, five seeds" value={AUROC.quantum} dark delay={0} />
+            <Bar name="Classical twin" sub="Mean test AUROC, 246 endpoints, five seeds" value={AUROC.classical} delay={0.15} />
+            <Bar name="No branch" sub="Mean test AUROC, 246 endpoints, five seeds" value={AUROC.none} delay={0.3} />
             <p className="border-t border-sand pt-5 text-xs leading-relaxed text-taupe">
-              Bars run from 0.5 (a coin flip) to 1.0 (perfect). Figures are read from the production model cards, scored
-              on the held-out test split. Predictions are screening aids, not clinical evidence.
+              Bars run from 0.5 (a coin flip) to 1.0 (perfect). Figures are scaffold-split test results from the QDrugNet
+              study. Predictions are screening aids, not clinical evidence.
             </p>
           </div>
         </div>
@@ -170,9 +172,9 @@ export function Trust() {
 // ── FAQ ───────────────────────────────────────────────────────────────────────────────────────
 
 const FAQ = [
-  { q: 'Is the quantum model actually better?', a: 'On our held-out test set it scores slightly higher on average (0.792 against 0.775 mean AUROC), but one run on one split is not proof. That is why every prediction can be shown on both models side by side, so you can see where they agree and where they do not.' },
+  { q: 'Is the quantum model actually better?', a: 'No, not measurably. Over five seeds on unseen scaffolds the circuit scores 0.805 mean AUROC, its classical twin 0.803 and a version with no branch 0.802. Those gaps are below the margin we set in advance, and the circuit is slower to train, so the classical twin is the one we recommend. Every prediction can be shown on both models side by side.' },
   { q: 'Do I need quantum hardware?', a: 'No. The circuit is simulated, so the platform runs on ordinary servers. Running on real quantum hardware is an optional extra where a cloud region offers it.' },
-  { q: 'What can I predict?', a: 'Forty-seven endpoints: toxicity (the Tox21 panel, hERG, Ames, liver injury), ADME (absorption, distribution, CYP metabolism, clearance), solubility and lipophilicity, and target activity. Every molecule also gets exact RDKit values and structural alerts, whether you paste a SMILES string or search a drug by name.' },
+  { q: 'What can I predict?', a: 'Two hundred and forty endpoints, the ones where the model beat a minimum held-out score: toxicity (the Tox21 and ToxCast panels, hERG, Ames, liver injury), ADME (absorption, distribution, CYP metabolism, clearance), solubility and lipophilicity, and target activity. Every molecule also gets exact RDKit values and structural alerts, whether you paste a SMILES string or search a drug by name.' },
   { q: 'Can I trust the AI assistant’s answers?', a: 'It answers from the platform’s own tools and your project’s data, and shows its sources. Any figure it quotes must come from a tool result; an invented one is blocked. It is a screening aid, never medical advice.' },
   { q: 'Who can see my molecules?', a: 'Only the people you add to a project, with the role you choose. Unpublished structures are never sent to outside services, and every change is recorded in an audit log.' },
   { q: 'Is this ready for clinical decisions?', a: 'No. EntangleBio is a research and screening tool. Predictions come with confidence and applicability-domain warnings so you know when to be careful, and they are no substitute for laboratory evidence.' },
